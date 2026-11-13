@@ -10,5 +10,6 @@ __pycache__/
 venv/
 *.db
 instance/
-backend/migrations/versions/*.pyc
 .DS_Store
+coverage/
+bills/

@@ -1,16 +1,11 @@
 import os
-from datetime import timedelta
-from dotenv import load_dotenv
-
-load_dotenv()
 
 
 class Config:
-    SECRET_KEY = os.getenv("SECRET_KEY", "development-only-change-me")
-    SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL", "sqlite:///milk_dairy_dev.db")
+    SQLALCHEMY_DATABASE_URI = os.getenv('DATABASE_URL', 'sqlite:///dairy.db')
     SQLALCHEMY_TRACK_MODIFICATIONS = False
-    JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "development-only-change-me-too")
-    JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=8)
-    REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
-    DELIVERY_QR_SECRET = os.getenv("DELIVERY_QR_SECRET", "development-only-qr-key")
-    CORS_ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
+    JWT_SECRET_KEY = os.getenv('JWT_SECRET_KEY', 'local-only-change-me')
+    QR_SECRET = os.getenv('QR_SECRET', 'local-only-change-me-too')
+    CELERY_BROKER_URL = os.getenv('REDIS_URL', 'redis://localhost:6379/0')
+    FRONTEND_ORIGIN = os.getenv('FRONTEND_ORIGIN', 'http://localhost:5173')
+    JWT_ACCESS_TOKEN_EXPIRES = 28800
