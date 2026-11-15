@@ -1,6 +1,13 @@
 import os
 
 
+if os.getenv('RAILWAY_ENVIRONMENT') and not os.getenv('DATABASE_URL'):
+    raise RuntimeError('DATABASE_URL must be set on Railway; refusing to fall back to SQLite')
+for _name in ('JWT_SECRET_KEY', 'QR_SECRET'):
+    if os.getenv('RAILWAY_ENVIRONMENT') and not os.getenv(_name):
+        raise RuntimeError(_name + ' must be set on Railway')
+
+
 class Config:
     SQLALCHEMY_DATABASE_URI = os.getenv('DATABASE_URL', 'sqlite:///dairy.db')
     SQLALCHEMY_TRACK_MODIFICATIONS = False
