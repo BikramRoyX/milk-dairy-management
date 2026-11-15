@@ -1,29 +1,26 @@
 # Milk Dairy Management and Home Delivery System
 
-Flask and React implementation of the IGNOU BCSP-064 report scope: customer subscriptions, area-assigned delivery schedule, signed QR confirmation, monthly bills, inventory, complaints, analytics, operational reports, supplier receipts.
+Flask + SQLAlchemy + MySQL API and React 18 client for the IGNOU BCSP-064 report scope. The code is organized under `backend/` and `frontend/`; no production secrets or real customer data belong in this repository.
 
-## Stack and structure
+## Requirements
 
-Python/Flask, SQLAlchemy, MySQL, JWT, bcrypt, Celery/Redis, React 18, Tailwind CSS, Chart.js, pytest. Backend code is under `backend/` (`routes/`, `services/`, `tests/`, `schema.sql`). React/Vite frontend is under `frontend/`.
+- Python 3.10+
+- Node.js 20+
+- MySQL 8+ and Redis 7+ for deployment; SQLite in-memory is used by pytest
 
-## Setup
+## Local setup
 
-Requirements: Python 3.10+, Node.js 20+, MySQL 8+, Redis 7+. Create the database schema with `mysql -u root -p < backend/schema.sql`. Copy `.env.example` to `.env`, change the credentials and generate unique random `JWT_SECRET_KEY` and `QR_SECRET` values; `.env` is ignored by git. Create and activate a Python virtual environment, then `pip install -r backend/requirements.txt`. Run `python backend/seed.py` for fake demo data only. Start the API with `cd backend && flask --app app run`. Start Celery worker and scheduler with `cd backend && celery -A tasks.celery worker -l info` and `celery -A tasks.celery beat -l info`. For the frontend: `cd frontend && npm install && npm run dev`; set `VITE_API_URL` if the API is not at `http://localhost:5000/api`.
+1. Copy `.env.example` to `.env`, replace the placeholder secrets, and configure the MySQL URL.
+2. Create the database: `mysql -u root -p < backend/schema.sql`.
+3. Backend: `python -m venv .venv`, activate it, then `pip install -r backend/requirements.txt`; run `cd backend && python app.py`.
+4. Frontend: `cd frontend && npm install && npm run dev` (Vite defaults to `http://localhost:5173`). Set `VITE_API_URL` if the API is not at `http://localhost:5000/api`.
+5. Load only synthetic demo data with `cd backend && python seed.py`.
+6. Run backend checks with `cd backend && pytest -v`; build the UI with `cd frontend && npm run build`.
 
-For tests, from the repository root run `cd backend && pytest -v`. The test configuration uses SQLite in memory and does not require MySQL/Redis.
+Demo credentials and seeded data are documented in `backend/seed.py`. Change the demo passwords or remove the seed accounts before deploying. Start Celery worker and beat with the `tasks.celery` app for scheduled jobs. SMTP email delivery needs valid local environment settings; no real messages should be sent from test data.
 
-## Fake demo logins
+## Scope and implementation notes
 
-After running the seed script: admin `admin@example.test` / `DemoAdmin!234`; executives `executive1@example.test` / `DemoExec!1234` and `executive2@example.test` / `DemoExec!2234`; customers `customer1@example.test` through `customer10@example.test` / `DemoCustomer!234`. Demo credentials are not production credentials.
+The intended workflows include role-separated customer, delivery-executive and admin screens; subscriptions; area/date-filtered daily deliveries; HMAC-SHA256 delivery confirmation; bills based on delivered drops; payment status; inventory, suppliers, complaints, dashboard and reports. The source report is the specification. Screen behavior and backend endpoints should be verified against its API table and data dictionary before deployment.
 
-## Environment variables
-
-`DATABASE_URL` (MySQL SQLAlchemy URL), `JWT_SECRET_KEY`, `QR_SECRET`, `REDIS_URL`, `FRONTEND_ORIGIN`, and `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`. SMTP settings are placeholders: notification records are persisted, but email dispatch is not implemented in this version. Never commit secrets.
-
-## Tests and verification
-
-Tests target UT01-UT09 and TC001-TC011 from Chapter 7, with additional tests for related auth, billing, complaint, and report behavior. Tests and frontend build were not executed in this environment; see implementation handoff for verification limits.
-
-## Scope differences to note
-
-The API follows the report's REST paths and the SQL tables follow its data dictionary, including suppliers and stock receipts. The frontend is a minimal runnable role-based client rather than every screenshot-described screen. Email notification delivery, password reset, a complete admin product/payment interface, and image-based frontend QR scanning are not implemented. Monthly billing PDF generation is present, but PDF bytes are not persisted; the download endpoint regenerates a summary PDF. Chapter 7 test cases are represented in pytest, but should be run locally and the actual pytest output recorded before claiming test results.
+The attached report text has been supplied in the task, but no browser or local execution environment is available in this GitHub file-editing session. Do not treat the report's historical test table as a new test run. Tests, browser flows, database migration against MySQL, Redis jobs, SMTP and production deployment must be executed in an actual development environment before calling the application complete.
