@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 from conftest import login
 from extensions import db
-from models import Bill, Delivery, DeliveryExec, InvoiceItem, Payment, Product, StockMovement, Subscription, User
+from models import Bill, Delivery, DeliveryExec, Product, StockMovement, Subscription, User
 from routes.auth import hash_password
 from services.delivery import is_due
 
@@ -76,9 +76,9 @@ def test_delivery_confirmation_and_stock_ledger_are_atomic(client, app):
     assert result.status_code == 200
     with app.app_context():
         assert db.session.get(Product, product_id).stock_qty == 8
-        movement = StockMovement.query.filter_by(reason='DELIVERY', reference_id=delivery_id).one()
-        assert movement.quantity_change == -2
-    assert client.post('/api/deliveries/verify', json={'delivery_id': delivery_id, 'hash': payload}, headers=headers).status_code == 400
+        movement = StockMovement.query.filter_by(movement_type='DELIVERY', reference_id=delivery_id).one()
+        assert movement.quantity_delta == -2
+    assert client.post('/api/deliveries/verify', json={'delivery_id': delivery_id, 'hash': payload}, headers=headers).status_code == 409
 
 
 def test_login_attempts_are_limited(client):
