@@ -1,7 +1,8 @@
 import os
-os.environ.setdefault('DATABASE_URL','sqlite:///:memory:')
-os.environ.setdefault('JWT_SECRET_KEY','test-jwt-secret-not-for-production')
-os.environ.setdefault('QR_SECRET','test-qr-secret')
+# Set isolated test configuration before importing app.py, which exports an app instance.
+os.environ['APP_ENV'] = 'testing'
+os.environ['JWT_SECRET_KEY'] = 'dairyflow-test-only-jwt-signing-secret'
+os.environ['QR_SECRET'] = 'dairyflow-test-only-qr-signing-secret'
 import pytest
 from app import create_app
 from extensions import db
@@ -9,10 +10,12 @@ from models import User
 from routes.auth import hash_password
 class TestConfig:
     TESTING=True
-    SQLALCHEMY_DATABASE_URI='sqlite:///:memory:'
+    APP_ENV='testing'
+    TEST_DATABASE_URL=os.getenv('TEST_DATABASE_URL', 'sqlite:///:memory:')
+    SQLALCHEMY_DATABASE_URI=TEST_DATABASE_URL
     SQLALCHEMY_TRACK_MODIFICATIONS=False
-    JWT_SECRET_KEY='test-jwt-secret'
-    QR_SECRET='test-qr-secret'
+    JWT_SECRET_KEY=os.environ['JWT_SECRET_KEY']
+    QR_SECRET=os.environ['QR_SECRET']
     FRONTEND_ORIGIN='http://localhost:5173'
     JWT_ACCESS_TOKEN_EXPIRES=28800
 @pytest.fixture

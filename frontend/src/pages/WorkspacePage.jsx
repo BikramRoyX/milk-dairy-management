@@ -1,0 +1,865 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { Html5QrcodeScanner } from 'html5-qrcode';
+import {
+  Activity, ArrowDownToLine, ArrowRight, BadgeCheck, Banknote, Boxes, CalendarDays,
+  Check, CirclePlus, Clock3, CreditCard, FileText, Milk, PackageCheck, RefreshCw,
+  ShoppingBag, ShoppingCart, Truck, Users,
+} from 'lucide-react';
+import {
+  Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip,
+  XAxis, YAxis,
+} from 'recharts';
+import { api, newIdempotencyKey } from '../api.js';
+import { useAuth } from '../auth.jsx';
+import {
+  Button, DataTable, EmptyState, ErrorState, FieldInput, FormField, Modal,
+  PageTitle, SelectField, Spinner, StatCard, StatusBadge, Toast,
+} from '../components/ui.jsx';
+
+function useEndpoint(path, config) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const refresh = useCallback(async () => {
+    setLoading(true); setError('');
+    try { setData(await api.get(path, config)); } catch (requestError) { setError(requestError.message); }
+    finally { setLoading(false); }
+  }, [path, config]);
+  useEffect(() => { refresh(); }, [refresh]);
+  return { data, setData, loading, error, refresh };
+}
+
+function useNotice() {
+  const [notice, setNotice] = useState({ message: '', tone: 'success' });
+  const show = (message, tone = 'success') => setNotice({ message, tone });
+  const toast = <Toast message={notice.message} tone={notice.tone} onClose={() => setNotice({ message: '', tone: 'success' })} />;
+  return { show, toast };
+}
+
+function formatDate(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium' }).format(date);
+}
+
+function businessToday() {
+  const parts = new Intl.DateTimeFormat('en', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function money(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(number) : '—';
+}
+
+function Surface({ children, className = '' }) { return <section className={`surface ${className}`}>{children}</section>; }
+function SectionHeader({ title, detail, action }) { return <div className="section-header"><div><h2>{title}</h2>{detail && <p>{detail}</p>}</div>{action}</div>; }
+
+function SubmitButton({ busy, children = 'Save changes', ...props }) {
+  return <Button type="submit" disabled={busy} {...props}>{busy ? 'Saving…' : children}</Button>;
+}
+
+export default function WorkspacePage({ role, page }) {
+  const pages = {
+    ADMIN: {
+      overview: <AdminOverview />, customers: <CustomersPage />, employees: <EmployeesPage />, products: <ProductsPage role={role} />,
+      inventory: <InventoryPage />, orders: <OrdersPage role={role} />, subscriptions: <SubscriptionsPage role={role} />,
+      deliveries: <DeliveriesPage role={role} />, billing: <BillingPage role={role} />, payments: <PaymentsPage role={role} />,
+      complaints: <ComplaintsPage role={role} />, suppliers: <SuppliersPage />, analytics: <AnalyticsPage />,
+      reports: <ReportsPage />, settings: <SettingsPage />, notifications: <NotificationsPage />,
+    },
+    CUSTOMER: {
+      home: <CustomerHome />, products: <ProductsPage role={role} />, subscriptions: <SubscriptionsPage role={role} />,
+      deliveries: <DeliveriesPage role={role} />, orders: <OrdersPage role={role} />, invoices: <BillingPage role={role} />,
+      payments: <PaymentsPage role={role} />, complaints: <ComplaintsPage role={role} />, profile: <ProfilePage />,
+      notifications: <NotificationsPage />,
+    },
+    DELIVERY: {
+      today: <DeliveryToday />, deliveries: <DeliveryToday />, history: <DeliveryHistory />, verify: <VerifyPage />,
+      notifications: <NotificationsPage />,
+    },
+  };
+  return pages[role]?.[page] || <PageTitle title="Page unavailable" description="This destination is not part of your role workspace." />;
+}
+
+function AdminOverview() {
+  const { data, loading, error, refresh } = useEndpoint('/analytics/summary');
+  return <>
+    <PageTitle eyebrow="DAIRY OPERATIONS" title="Overview" description="A live view of billing, deliveries and customer activity." action={<Button variant="outline" onClick={refresh}><RefreshCw size={16} />Refresh</Button>} />
+    {loading ? <Spinner /> : error ? <ErrorState message={error} onRetry={refresh} /> : <>
+      <div className="stats-grid">
+        <StatCard label="Billed to date" value={money(data?.revenue_billed)} detail="Invoiced revenue" icon={Banknote} />
+        <StatCard label="Collected" value={money(data?.revenue_collected)} detail="Payments recorded" icon={CreditCard} tone="blue" />
+        <StatCard label="Delivery success" value={`${data?.delivery_success_rate ?? 0}%`} detail="Delivered vs failed or missed attempts" icon={Truck} tone="gold" />
+        <StatCard label="Customer rating" value={data?.avg_complaint_rating == null ? '—' : `${Number(data.avg_complaint_rating).toFixed(1)} / 5`} detail="Resolved complaint ratings" icon={BadgeCheck} tone="violet" />
+      </div>
+      <div className="dashboard-grid">
+        <Surface><SectionHeader title="Sales by product" detail="Recorded delivered subscriptions" />
+          {data?.sales_by_product?.length ? <div className="chart-wrap"><ResponsiveContainer width="100%" height={280}><AreaChart data={data.sales_by_product} margin={{ left: 4, right: 15, top: 10 }}><defs><linearGradient id="salesFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#277854" stopOpacity={0.18} /><stop offset="95%" stopColor="#277854" stopOpacity={0.01} /></linearGradient></defs><CartesianGrid stroke="#edf1ee" vertical={false} /><XAxis dataKey="label" tickLine={false} axisLine={false} /><YAxis tickLine={false} axisLine={false} tickFormatter={(value) => `₹${value}`} /><Tooltip formatter={(value) => money(value)} /><Area type="monotone" dataKey="value" name="Sales" stroke="#277854" strokeWidth={2.5} fill="url(#salesFill)" /></AreaChart></ResponsiveContainer></div> : <EmptyState title="No sales recorded yet">Sales will appear after deliveries are confirmed.</EmptyState>}
+        </Surface>
+        <Surface><SectionHeader title="Customers by area" detail="Delivered subscription sales" />
+          {data?.sales_by_area?.length ? <div className="chart-wrap chart-donut"><ResponsiveContainer width="100%" height={235}><PieChart><Pie data={data.sales_by_area} dataKey="value" nameKey="label" innerRadius={60} outerRadius={91} paddingAngle={3}>{data.sales_by_area.map((item, index) => <Cell key={item.label} fill={['#247752', '#6eae85', '#d9ae61', '#7390a6', '#baa5d7'][index % 5]} />)}</Pie><Tooltip formatter={(value) => money(value)} /></PieChart></ResponsiveContainer></div> : <EmptyState title="No area data">Area totals appear after deliveries are confirmed.</EmptyState>}
+        </Surface>
+      </div>
+      <Surface><SectionHeader title="Customer growth" detail="Customer account creation by month" />
+        {data?.customer_growth?.length ? <div className="chart-wrap"><ResponsiveContainer width="100%" height={225}><AreaChart data={data.customer_growth}><CartesianGrid stroke="#edf1ee" vertical={false} /><XAxis dataKey="label" tickLine={false} axisLine={false} /><YAxis allowDecimals={false} tickLine={false} axisLine={false} /><Tooltip /><Area type="monotone" dataKey="value" name="Customers" stroke="#477b5a" fill="#e7f1e9" /></AreaChart></ResponsiveContainer></div> : <EmptyState title="No customer growth data">New customer registrations will appear here.</EmptyState>}
+      </Surface>
+    </>}
+  </>;
+}
+
+function CustomerHome() {
+  const profile = useEndpoint('/customers/me');
+  const orders = useEndpoint('/orders/mine?page=1&per_page=100');
+  const subscriptions = useEndpoint('/subscriptions/mine');
+  const deliveries = useEndpoint('/deliveries/mine');
+  const products = useEndpoint('/products/?page=1&per_page=100');
+  const loading = profile.loading || orders.loading || subscriptions.loading || deliveries.loading || products.loading;
+  const error = profile.error || orders.error || subscriptions.error || deliveries.error || products.error;
+  return <>
+    <PageTitle eyebrow="YOUR DAIRY" title={`Good day${profile.data?.name ? `, ${profile.data.name.split(' ')[0]}` : ''}`} description="Your orders and recurring deliveries, all in one place." />
+    {loading ? <Spinner /> : error ? <ErrorState message={error} onRetry={() => [profile.refresh(), orders.refresh(), subscriptions.refresh(), deliveries.refresh(), products.refresh()]} /> : <>
+      <div className="stats-grid customer-stats">
+        <StatCard label="Active subscriptions" value={subscriptions.data?.filter((item) => item.status === 'ACTIVE').length ?? 0} detail="Recurring plans" icon={CalendarDays} />
+        <StatCard label="Orders placed" value={orders.data?.total ?? orders.data?.length ?? 0} detail="All time" icon={ShoppingBag} tone="blue" />
+        <StatCard label="Upcoming deliveries" value={deliveries.data?.filter((item) => item.status === 'PENDING').length ?? 0} detail="Scheduled and pending" icon={Truck} tone="gold" />
+        <StatCard label="Products available" value={products.data?.total ?? products.data?.items?.length ?? 0} detail="Browse the current catalogue" icon={Milk} tone="violet" />
+      </div>
+      <Surface><SectionHeader title="Next delivery" detail="Your latest scheduled delivery" />
+        {deliveries.data?.length ? <div className="next-delivery"><span className="delivery-icon"><Truck size={22} /></span><div><strong>{deliveries.data[0].product} · {deliveries.data[0].quantity}</strong><span>{formatDate(deliveries.data[0].date)} · {deliveries.data[0].status}</span></div><span className="next-address">{profile.data?.address}</span></div> : <EmptyState title="No deliveries scheduled">Start a subscription to set up recurring doorstep delivery.</EmptyState>}
+      </Surface>
+    </>}
+  </>;
+}
+
+function CustomersPage() {
+  const resource = useEndpoint('/customers/?page=1&per_page=100');
+  const { show, toast } = useNotice();
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const form = useForm();
+  const saveCustomer = async (values) => {
+    setBusy(true);
+    try {
+      if (editing) await api.patch(`/customers/${editing.user_id}`, values);
+      else await api.post('/customers/', values);
+      show(editing ? 'Customer updated.' : 'Customer created.'); setOpen(false); setEditing(null); form.reset(); resource.refresh();
+    } catch (error) { show(error.message, 'error'); } finally { setBusy(false); }
+  };
+  const edit = (row) => { setEditing(row); form.reset(row); setOpen(true); };
+  const rows = resource.data?.items || [];
+  const columns = [
+    { key: 'name', label: 'Customer', render: (row) => <div className="table-person"><span className="mini-avatar">{row.name?.slice(0, 1)}</span><span><strong>{row.name}</strong><small>{row.email}</small></span></div> },
+    { key: 'phone', label: 'Phone' }, { key: 'area', label: 'Delivery area' },
+    { key: 'is_active', label: 'Account', render: (row) => <StatusBadge value={row.is_active ? 'ACTIVE' : 'INACTIVE'} /> },
+    { key: 'actions', label: 'Action', searchable: false, render: (row) => <div className="table-actions"><Button variant="quiet" onClick={() => edit(row)}>Edit</Button><Button variant="quiet" onClick={() => toggleCustomer(row, resource, show)}>{row.is_active ? 'Deactivate' : 'Reactivate'}</Button></div> },
+  ];
+  return <>
+    <PageTitle eyebrow="CUSTOMER RELATIONSHIPS" title="Customers" description="Customer accounts, contact details and delivery areas." action={<Button onClick={() => { setEditing(null); form.reset(); setOpen(true); }}><CirclePlus size={16} />Add customer</Button>} />
+    <DataTable columns={columns} rows={rows} loading={resource.loading} error={resource.error} onRetry={resource.refresh} searchHint="Search name, email or phone" emptyTitle="No customers yet" />
+    {open && <Modal title={editing ? 'Edit customer' : 'Add customer'} onClose={() => { setOpen(false); setEditing(null); }}><form className="form-grid" onSubmit={form.handleSubmit(saveCustomer)}>
+      <FieldInput label="Full name" register={form.register('name', { required: 'Required', maxLength: 100 })} error={form.formState.errors.name?.message} />
+      {!editing && <FieldInput label="Email" type="email" register={form.register('email', { required: 'Required', pattern: { value: /^\S+@\S+\.\S+$/, message: 'Enter a valid email' } })} error={form.formState.errors.email?.message} />}
+      {!editing && <FieldInput label="Initial password" type="password" register={form.register('password', { required: 'Required', minLength: { value: 8, message: 'Use at least 8 characters' }, maxLength: 72 })} error={form.formState.errors.password?.message} />}
+      <FieldInput label="Phone" register={form.register('phone', { required: 'Required', maxLength: 15 })} error={form.formState.errors.phone?.message} />
+      <FieldInput label="Address" register={form.register('address', { required: 'Required', maxLength: 2000 })} error={form.formState.errors.address?.message} />
+      <FieldInput label="Area" register={form.register('area', { required: 'Required', maxLength: 60 })} error={form.formState.errors.area?.message} />
+      {editing && <label className="checkbox-field"><input type="checkbox" {...form.register('is_active')} />Account active</label>}
+      <div className="form-actions"><Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button><SubmitButton busy={busy}>{editing ? 'Save customer' : 'Create customer'}</SubmitButton></div>
+    </form></Modal>}{toast}
+  </>;
+}
+
+async function toggleCustomer(row, resource, show) {
+  if (!window.confirm(`${row.is_active ? 'Deactivate' : 'Reactivate'} ${row.name}'s account?`)) return;
+  try { await api.patch(`/customers/${row.user_id}`, { is_active: !row.is_active }); show(`Customer account ${row.is_active ? 'deactivated' : 'reactivated'}.`); resource.refresh(); }
+  catch (error) { show(error.message, 'error'); }
+}
+
+function EmployeesPage() {
+  const resource = useEndpoint('/auth/staff');
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const { show, toast } = useNotice();
+  const { register, handleSubmit, reset, formState: { errors } } = useForm();
+  const submit = async (values) => {
+    setBusy(true);
+    try { await api.post('/auth/staff', values); setOpen(false); reset(); show('Delivery executive created.'); resource.refresh(); }
+    catch (error) { show(error.message, 'error'); } finally { setBusy(false); }
+  };
+  const rows = resource.data || [];
+  const columns = [
+    { key: 'name', label: 'Executive', render: (row) => <div className="table-person"><span className="mini-avatar">{row.name?.slice(0, 1)}</span><span><strong>{row.name}</strong><small>{row.email}</small></span></div> },
+    { key: 'phone', label: 'Phone' }, { key: 'area', label: 'Assigned area' },
+    { key: 'vehicle_number', label: 'Vehicle' }, { key: 'is_active', label: 'Status', render: (row) => <StatusBadge value={row.is_active ? 'ACTIVE' : 'INACTIVE'} /> },
+    { key: 'actions', label: '', searchable: false, render: (row) => <div className="table-actions"><Button variant="quiet" onClick={() => editStaffArea(row, resource, show)}>Change area</Button><Button variant="quiet" onClick={() => updateStaff(row, resource, show)}>{row.is_active ? 'Deactivate' : 'Reactivate'}</Button></div> },
+  ];
+  return <>
+    <PageTitle eyebrow="PEOPLE & ACCESS" title="Employees" description="Manage delivery executives, assigned areas and account access." action={<Button onClick={() => setOpen(true)}><CirclePlus size={16} />Add executive</Button>} />
+    <DataTable columns={columns} rows={rows} loading={resource.loading} error={resource.error} onRetry={resource.refresh} />
+    {open && <Modal title="Add delivery executive" onClose={() => setOpen(false)}><form className="form-grid" onSubmit={handleSubmit(submit)}>
+      <FieldInput label="Full name" register={register('name', { required: 'Required', maxLength: 100 })} error={errors.name?.message} />
+      <FieldInput label="Email" type="email" register={register('email', { required: 'Required', pattern: { value: /^\S+@\S+\.\S+$/, message: 'Enter a valid email' } })} error={errors.email?.message} />
+      <FieldInput label="Temporary password" type="password" register={register('password', { required: 'Required', minLength: { value: 8, message: 'Use at least 8 characters' }, maxLength: 72 })} error={errors.password?.message} />
+      <FieldInput label="Phone" register={register('phone', { required: 'Required', maxLength: 15 })} error={errors.phone?.message} />
+      <FieldInput label="Home address" register={register('address', { required: 'Required' })} error={errors.address?.message} />
+      <FieldInput label="Home area" register={register('area', { required: 'Required' })} error={errors.area?.message} />
+      <FieldInput label="Assigned delivery area" register={register('assigned_area', { required: 'Required' })} error={errors.assigned_area?.message} />
+      <FieldInput label="Vehicle number" register={register('vehicle_number')} />
+      <div className="form-actions"><Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button><SubmitButton busy={busy}>Create executive</SubmitButton></div>
+    </form></Modal>}{toast}
+  </>;
+}
+
+async function updateStaff(row, resource, show) {
+  if (!window.confirm(`${row.is_active ? 'Disable' : 'Enable'} access for ${row.name}?`)) return;
+  try { await api.patch(`/auth/staff/${row.user_id}`, { is_active: !row.is_active }); show('Executive account updated.'); resource.refresh(); }
+  catch (error) { show(error.message, 'error'); }
+}
+
+async function editStaffArea(row, resource, show) {
+  const assigned_area = window.prompt(`Assigned delivery area for ${row.name}:`, row.area);
+  if (assigned_area === null || !assigned_area.trim()) return;
+  try { await api.patch(`/auth/staff/${row.user_id}`, { assigned_area: assigned_area.trim() }); show('Delivery area updated.'); resource.refresh(); }
+  catch (error) { show(error.message, 'error'); }
+}
+
+function ProductsPage({ role }) {
+  const isAdmin = role === 'ADMIN';
+  const resource = useEndpoint(isAdmin ? '/products/all' : '/products/?page=1&per_page=100');
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [quantity, setQuantity] = useState({});
+  const [planChoices, setPlanChoices] = useState({});
+  const [planDates, setPlanDates] = useState({});
+  const [pendingItems, setPendingItems] = useState({});
+  const pendingRef = useRef(new Set());
+  const orderKeys = useRef({});
+  const { show, toast } = useNotice();
+  const { register, handleSubmit, reset, formState: { errors } } = useForm({ defaultValues: { unit: 'litre', category: 'Milk', stock_qty: 0, reorder_level: 0 } });
+  const products = isAdmin ? resource.data || [] : resource.data?.items || [];
+  const addProduct = async (values) => {
+    setBusy(true);
+    try {
+      const payload = { ...values, price_per_unit: Number(values.price_per_unit), reorder_level: Number(values.reorder_level) };
+      if (editing) { delete payload.stock_qty; await api.put(`/products/${editing.product_id}`, payload); }
+      else { payload.stock_qty = Number(values.stock_qty); await api.post('/products/', payload); }
+      setOpen(false); setEditing(null); reset(); show(editing ? 'Product updated.' : 'Product added to the catalogue.'); resource.refresh();
+    }
+    catch (error) { show(error.message, 'error'); } finally { setBusy(false); }
+  };
+  const placeOrder = async (product) => {
+    if (pendingRef.current.has(product.product_id)) return;
+    const amount = Number(quantity[product.product_id] || 1);
+    if (!Number.isFinite(amount) || amount <= 0) { show('Enter a valid quantity.', 'error'); return; }
+    pendingRef.current.add(product.product_id); setPendingItems((all) => ({ ...all, [product.product_id]: true }));
+    const key = orderKeys.current[product.product_id] || (orderKeys.current[product.product_id] = newIdempotencyKey());
+    try { await api.post('/orders/', { items: [{ product_id: product.product_id, quantity: amount }] }, { headers: { 'Idempotency-Key': key } }); show('Order placed. View it in order history.'); setQuantity((all) => ({ ...all, [product.product_id]: 1 })); delete orderKeys.current[product.product_id]; }
+    catch (error) { show(error.message, 'error'); }
+    finally { pendingRef.current.delete(product.product_id); setPendingItems((all) => ({ ...all, [product.product_id]: false })); }
+  };
+  const subscribe = async (product) => {
+    if (pendingRef.current.has(product.product_id)) return;
+    const amount = Number(quantity[product.product_id] || 1);
+    if (!Number.isFinite(amount) || amount <= 0) { show('Enter a valid quantity.', 'error'); return; }
+    pendingRef.current.add(product.product_id); setPendingItems((all) => ({ ...all, [product.product_id]: true }));
+    try {
+      const dates = planDates[product.product_id] || {};
+      await api.post('/subscriptions/', { product_id: product.product_id, quantity: amount,
+        plan_type: planChoices[product.product_id] || 'DAILY', ...(dates.start_date ? { start_date: dates.start_date } : {}),
+        ...(dates.end_date ? { end_date: dates.end_date } : {}) });
+      show(`${(planChoices[product.product_id] || 'DAILY').toLowerCase()} subscription started.`);
+    }
+    catch (error) { show(error.message, 'error'); }
+    finally { pendingRef.current.delete(product.product_id); setPendingItems((all) => ({ ...all, [product.product_id]: false })); }
+  };
+  const columns = [
+    { key: 'name', label: 'Product', render: (row) => <div className="table-person"><span className="product-mark"><Milk size={17} /></span><span><strong>{row.name}</strong><small>{row.category}</small></span></div> },
+    { key: 'unit', label: 'Unit' }, { key: 'price_per_unit', label: 'Price', render: (row) => money(row.price_per_unit) },
+    { key: 'stock_qty', label: 'In stock', render: (row) => `${row.stock_qty} ${row.unit}` },
+    { key: 'is_active', label: 'Status', render: (row) => <StatusBadge value={row.is_active ? (row.available === false || Number(row.stock_qty) <= 0 ? 'OUT_OF_STOCK' : 'ACTIVE') : 'INACTIVE'} /> },
+    ...(isAdmin ? [{ key: 'actions', label: '', searchable: false, render: (row) => <div className="table-actions"><Button variant="quiet" onClick={() => { setEditing(row); reset(row); setOpen(true); }}>Edit</Button><Button variant="quiet" onClick={() => toggleProduct(row, resource, show)}>{row.is_active ? 'Deactivate' : 'Reactivate'}</Button></div> }] : [
+      { key: 'quantity', label: 'Qty', searchable: false, render: (row) => <input className="table-quantity" type="number" min="0.01" step="0.01" aria-label={`Quantity of ${row.name}`} value={quantity[row.product_id] ?? 1} onChange={(event) => setQuantity((all) => ({ ...all, [row.product_id]: event.target.value }))} /> },
+      { key: 'frequency', label: 'Plan', searchable: false, render: (row) => <div className="plan-fields"><select className="table-select" aria-label={`Delivery frequency for ${row.name}`} value={planChoices[row.product_id] || 'DAILY'} onChange={(event) => setPlanChoices((all) => ({ ...all, [row.product_id]: event.target.value }))}><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option><option value="MONTHLY">Monthly</option></select><input className="table-select" type="date" aria-label={`Start date for ${row.name}`} value={planDates[row.product_id]?.start_date || ''} onChange={(event) => setPlanDates((all) => ({ ...all, [row.product_id]: { ...all[row.product_id], start_date: event.target.value } }))} /><input className="table-select" type="date" aria-label={`End date for ${row.name}`} value={planDates[row.product_id]?.end_date || ''} onChange={(event) => setPlanDates((all) => ({ ...all, [row.product_id]: { ...all[row.product_id], end_date: event.target.value } }))} /></div> },
+      { key: 'actions', label: 'Order / Subscribe', searchable: false, render: (row) => <div className="table-actions"><Button variant="quiet" disabled={!row.available || pendingItems[row.product_id]} onClick={() => placeOrder(row)}>{pendingItems[row.product_id] ? 'Working…' : 'Order'}</Button><Button variant="quiet" disabled={!row.available || pendingItems[row.product_id]} onClick={() => subscribe(row)}>Subscribe</Button></div> },
+    ]),
+  ];
+  return <>
+    <PageTitle eyebrow={isAdmin ? 'CATALOGUE & PRICING' : 'FRESH FROM THE DAIRY'} title={isAdmin ? 'Products' : 'Browse products'} description={isAdmin ? 'Manage product names, categories, units and prices.' : 'Choose a one-time order or start a daily recurring delivery.'} action={isAdmin ? <Button onClick={() => { setEditing(null); reset({ unit: 'litre', category: 'Milk', stock_qty: 0, reorder_level: 0 }); setOpen(true); }}><CirclePlus size={16} />Add product</Button> : <Button variant="outline" onClick={resource.refresh}><RefreshCw size={16} />Refresh</Button>} />
+    {!isAdmin && <div className="callout callout-soft"><Milk size={18} /><span>Current catalogue and availability are loaded from your dairy. Orders use server-side pricing.</span></div>}
+    <DataTable columns={columns} rows={products} loading={resource.loading} error={resource.error} onRetry={resource.refresh} searchHint="Search product or category" emptyTitle="No products available" />
+    {open && <Modal title={editing ? 'Edit product' : 'Add a product'} onClose={() => { setOpen(false); setEditing(null); }}><form className="form-grid" onSubmit={handleSubmit(addProduct)}>
+      <FieldInput label="Product name" register={register('name', { required: 'Required', maxLength: 100 })} error={errors.name?.message} />
+      <FieldInput label="Category" register={register('category', { required: 'Required', maxLength: 50 })} error={errors.category?.message} />
+      <FieldInput label="Unit (litre, kg, pack…)" register={register('unit', { required: 'Required', maxLength: 20 })} error={errors.unit?.message} />
+      <FieldInput label="Price per unit (₹)" type="number" step="0.01" min="0.01" register={register('price_per_unit', { required: 'Required', min: { value: 0.01, message: 'Price must be positive' } })} error={errors.price_per_unit?.message} />
+      {!editing && <FieldInput label="Opening stock" type="number" min="0" step="0.01" register={register('stock_qty', { valueAsNumber: true, min: 0 })} error={errors.stock_qty?.message} />}
+      <FieldInput label="Low-stock threshold" type="number" min="0" step="0.01" register={register('reorder_level', { valueAsNumber: true, min: 0 })} error={errors.reorder_level?.message} />
+      <div className="form-actions"><Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button><SubmitButton busy={busy}>{editing ? 'Save product' : 'Create product'}</SubmitButton></div>
+    </form></Modal>}{toast}
+  </>;
+}
+
+async function toggleProduct(row, resource, show) {
+  if (!window.confirm(`${row.is_active ? 'Deactivate' : 'Reactivate'} ${row.name}?`)) return;
+  try { if (row.is_active) await api.delete(`/products/${row.product_id}`); else await api.patch(`/products/${row.product_id}`, { is_active: true }); show(`Product ${row.is_active ? 'deactivated' : 'reactivated'}.`); resource.refresh(); }
+  catch (error) { show(error.message, 'error'); }
+}
+
+function InventoryPage() {
+  const products = useEndpoint('/products/all');
+  const movements = useEndpoint('/inventory/movements?page=1&per_page=100');
+  const [busy, setBusy] = useState(false);
+  const { show, toast } = useNotice();
+  const { register, handleSubmit, reset, formState: { errors } } = useForm();
+  const restockKey = useRef('');
+  const adjustmentKeys = useRef({});
+  const receive = async (values) => {
+    setBusy(true);
+    try {
+      if (!restockKey.current) restockKey.current = newIdempotencyKey();
+      await api.post(`/inventory/${values.product_id}/restock`, { quantity: Number(values.quantity) }, { headers: { 'Idempotency-Key': restockKey.current } });
+      show('Stock received and ledger updated.'); restockKey.current = ''; reset(); products.refresh(); movements.refresh();
+    } catch (error) { show(error.message, 'error'); } finally { setBusy(false); }
+  };
+  const adjust = async (row) => {
+    const raw = window.prompt(`Enter a signed quantity adjustment for ${row.name} (for example 2 or -1):`);
+    if (raw === null) return;
+    const reason = window.prompt('Reason for this adjustment:');
+    if (reason === null || !reason.trim()) { show('A reason is required.', 'error'); return; }
+    const delta = Number(raw);
+    if (!Number.isFinite(delta) || delta === 0) { show('Enter a non-zero number.', 'error'); return; }
+    const fingerprint = JSON.stringify({ delta, reason });
+    if (adjustmentKeys.current[row.product_id]?.fingerprint !== fingerprint) adjustmentKeys.current[row.product_id] = { fingerprint, key: newIdempotencyKey() };
+    try { await api.post(`/inventory/${row.product_id}/adjust`, { quantity_delta: delta, reason }, { headers: { 'Idempotency-Key': adjustmentKeys.current[row.product_id].key } }); show('Inventory adjustment recorded.'); delete adjustmentKeys.current[row.product_id]; products.refresh(); movements.refresh(); }
+    catch (error) { show(error.message, 'error'); }
+  };
+  const lowRows = (products.data || []).filter((p) => p.is_active && Number(p.stock_qty) <= Number(p.reorder_level));
+  const columns = [
+    { key: 'name', label: 'Product' }, { key: 'category', label: 'Category' }, { key: 'stock_qty', label: 'On hand', render: (row) => `${row.stock_qty} ${row.unit}` },
+    { key: 'reorder_level', label: 'Reorder at' }, { key: 'status', label: 'Stock status', render: (row) => <StatusBadge value={Number(row.stock_qty) <= Number(row.reorder_level) ? 'LOW' : 'HEALTHY'} /> },
+    { key: 'actions', label: '', searchable: false, render: (row) => <Button variant="quiet" onClick={() => adjust(row)}>Adjust</Button> },
+  ];
+  const moveColumns = [
+    { key: 'movement_type', label: 'Movement' }, { key: 'product_id', label: 'Product ID' }, { key: 'quantity_delta', label: 'Change' },
+    { key: 'stock_after', label: 'Stock after' }, { key: 'note', label: 'Note' }, { key: 'created_at', label: 'Recorded', render: (row) => formatDate(row.created_at) },
+  ];
+  return <>
+    <PageTitle eyebrow="STOCK CONTROL" title="Inventory" description="Live stock levels, receipts and an auditable movement ledger." />
+    <Surface className="compact-surface"><SectionHeader title="Receive stock" detail="Manual restock entries are recorded in the stock ledger." />
+      <form className="inline-form" onSubmit={handleSubmit(receive)}>
+        <SelectField label="Product" register={register('product_id', { required: 'Choose a product' })} error={errors.product_id?.message} options={(products.data || []).map((p) => ({ value: p.product_id, label: `${p.name} · ${p.stock_qty} ${p.unit}` }))} />
+        <FieldInput label="Quantity received" type="number" min="0.01" step="0.01" register={register('quantity', { required: 'Enter an amount', min: { value: 0.01, message: 'Must be positive' } })} error={errors.quantity?.message} />
+        <div className="form-action-bottom"><SubmitButton busy={busy}>Record restock</SubmitButton></div>
+      </form>
+    </Surface>
+    <div className="section-title-row"><h2>Stock levels</h2><span className="text-pill">{lowRows.length} at or below reorder level</span></div>
+    <DataTable columns={columns} rows={products.data || []} loading={products.loading} error={products.error} onRetry={products.refresh} searchHint="Search product or category" />
+    <div className="section-title-row"><h2>Movement ledger</h2><Button variant="outline" onClick={movements.refresh}><RefreshCw size={16} />Refresh</Button></div>
+    <DataTable columns={moveColumns} rows={movements.data?.items || []} loading={movements.loading} error={movements.error} onRetry={movements.refresh} searchHint="Search movements" />{toast}
+  </>;
+}
+
+function OrdersPage({ role }) {
+  const isAdmin = role === 'ADMIN';
+  const resource = useEndpoint(isAdmin ? '/orders/?page=1&per_page=100' : '/orders/mine?page=1&per_page=100');
+  const rows = isAdmin ? resource.data?.items || [] : resource.data?.items || [];
+  const { show, toast } = useNotice();
+  const columns = [
+    { key: 'order_id', label: 'Order' }, ...(isAdmin ? [{ key: 'user_id', label: 'Customer ID' }] : []),
+    { key: 'created_at', label: 'Placed', render: (row) => formatDate(row.created_at) },
+    { key: 'items', label: 'Items', render: (row) => row.items?.map((item) => `${item.product_name} × ${item.quantity}`).join(', ') || '—' },
+    { key: 'total_amount', label: 'Total', render: (row) => money(row.total_amount) },
+    { key: 'status', label: 'Status', render: (row) => <StatusBadge value={row.status} /> },
+    ...(isAdmin ? [{ key: 'actions', label: 'Action', searchable: false, render: (row) => row.status === 'CONFIRMED' ? <div className="table-actions"><Button variant="quiet" onClick={() => changeOrder(row, 'FULFILLED', resource, show)}>Fulfil</Button><Button variant="danger-quiet" onClick={() => changeOrder(row, 'CANCELLED', resource, show)}>Cancel</Button></div> : '—' }] : []),
+  ];
+  return <><PageTitle eyebrow={isAdmin ? 'SALES OPERATIONS' : 'YOUR PURCHASES'} title={isAdmin ? 'Orders' : 'Order history'} description={isAdmin ? 'Review, fulfil or cancel confirmed customer orders.' : 'Every order and its current status.'} action={<Button variant="outline" onClick={resource.refresh}><RefreshCw size={16} />Refresh</Button>} />
+    <DataTable columns={columns} rows={rows} loading={resource.loading} error={resource.error} onRetry={resource.refresh} searchHint="Search order and status" emptyTitle="No orders yet" filters={[{ key: 'status', label: 'status', options: ['CONFIRMED', 'FULFILLED', 'CANCELLED'].map((value) => ({ value, label: value })) }]} />{toast}</>;
+}
+
+async function changeOrder(row, status, resource, show) {
+  const action = status === 'CANCELLED' ? 'Cancel this order and return its reserved stock?' : 'Mark this order as fulfilled?';
+  if (!window.confirm(action)) return;
+  try { await api.patch(`/orders/${row.order_id}/status`, { status }); show(`Order marked ${status.toLowerCase()}.`); resource.refresh(); }
+  catch (error) { show(error.message, 'error'); }
+}
+
+function SubscriptionsPage({ role }) {
+  const isAdmin = role === 'ADMIN';
+  const resource = useEndpoint(isAdmin ? '/subscriptions/all' : '/subscriptions/mine');
+  const { show, toast } = useNotice();
+  const columns = [
+    { key: 'sub_id', label: 'Plan' }, ...(isAdmin ? [{ key: 'user_id', label: 'Customer ID' }] : []),
+    { key: 'product', label: 'Product' }, { key: 'quantity', label: 'Qty / day' },
+    { key: 'unit_price', label: 'Rate', render: (row) => money(row.unit_price) },
+    { key: 'plan_type', label: 'Frequency' }, { key: 'start_date', label: 'Starts', render: (row) => formatDate(row.start_date) },
+    { key: 'status', label: 'Status', render: (row) => <StatusBadge value={row.status} /> },
+    { key: 'actions', label: 'Manage', searchable: false, render: (row) => isAdmin ? <AdminSubscriptionActions row={row} refresh={resource.refresh} show={show} /> : <SubscriptionActions row={row} refresh={resource.refresh} show={show} /> },
+  ];
+  return <><PageTitle eyebrow="RECURRING DELIVERY" title={isAdmin ? 'Subscriptions' : 'My subscriptions'} description={isAdmin ? 'Review active, paused and ended delivery plans.' : 'Pause, resume, skip a delivery or change your plan quantity.'} action={<Button variant="outline" onClick={resource.refresh}><RefreshCw size={16} />Refresh</Button>} />
+    <DataTable columns={columns} rows={resource.data || []} loading={resource.loading} error={resource.error} onRetry={resource.refresh} searchHint="Search by product or status" emptyTitle="No subscriptions yet" filters={[{ key: 'status', label: 'status', options: ['ACTIVE', 'PAUSED', 'CANCELLED'].map((value) => ({ value, label: value })) }]} />{toast}</>;
+}
+
+function SubscriptionActions({ row, refresh, show }) {
+  const action = row.status === 'ACTIVE' ? 'pause' : row.status === 'PAUSED' ? 'resume' : null;
+  const doAction = async () => {
+    try { await api.patch(`/subscriptions/${row.sub_id}/${action}`, {}); show(`Subscription ${action}d.`); refresh(); }
+    catch (error) { show(error.message, 'error'); }
+  };
+  const skip = async () => {
+    const day = window.prompt('Enter the delivery date to skip (YYYY-MM-DD):');
+    if (!day) return;
+    try { await api.post(`/subscriptions/${row.sub_id}/skip`, { date: day }); show(`Delivery on ${day} skipped.`); refresh(); }
+    catch (error) { show(error.message, 'error'); }
+  };
+  const quantity = async () => {
+    const value = window.prompt(`New quantity for ${row.product} (${row.quantity} now):`, row.quantity);
+    if (value === null) return;
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed) || parsed <= 0) { show('Enter a positive quantity.', 'error'); return; }
+    try { await api.patch(`/subscriptions/${row.sub_id}`, { quantity: parsed }); show('Subscription quantity updated.'); refresh(); }
+    catch (error) { show(error.message, 'error'); }
+  };
+  return <div className="table-actions">{action && <Button variant="quiet" onClick={doAction}>{action}</Button>}{row.status === 'ACTIVE' && <Button variant="quiet" onClick={skip}>Skip</Button>}{row.status !== 'CANCELLED' && <Button variant="quiet" onClick={quantity}>Quantity</Button>}{row.status !== 'CANCELLED' && <Button variant="danger-quiet" onClick={async () => { if (!window.confirm('Cancel this recurring subscription?')) return; try { await api.patch(`/subscriptions/${row.sub_id}/cancel`, {}); show('Subscription cancelled.'); refresh(); } catch (error) { show(error.message, 'error'); } }}>Cancel</Button>}</div>;
+}
+
+function AdminSubscriptionActions({ row, refresh, show }) {
+  const updateRate = async () => {
+    const raw = window.prompt(`New price per ${row.product} unit:`, row.unit_price);
+    if (raw === null) return;
+    const unit_price = Number(raw);
+    if (!Number.isFinite(unit_price) || unit_price <= 0) { show('Enter a valid positive price.', 'error'); return; }
+    try { await api.patch(`/subscriptions/${row.sub_id}`, { unit_price }); show('Subscription price updated.'); refresh(); }
+    catch (error) { show(error.message, 'error'); }
+  };
+  const end = async () => {
+    if (!window.confirm(`Cancel subscription #${row.sub_id}?`)) return;
+    try { await api.patch(`/subscriptions/${row.sub_id}/cancel`, {}); show('Subscription cancelled.'); refresh(); }
+    catch (error) { show(error.message, 'error'); }
+  };
+  return <div className="table-actions">{row.status !== 'CANCELLED' && <><Button variant="quiet" onClick={updateRate}>Price</Button><Button variant="danger-quiet" onClick={end}>Cancel</Button></>}</div>;
+}
+
+function DeliveriesPage({ role }) {
+  if (role === 'DELIVERY') return <DeliveryToday />;
+  if (role === 'CUSTOMER') return <CustomerDeliveries />;
+  return <AdminDeliveries />;
+}
+
+function CustomerDeliveries() {
+  const resource = useEndpoint('/deliveries/mine');
+  const { show, toast } = useNotice();
+  const columns = [
+    { key: 'date', label: 'Date', render: (row) => formatDate(row.date) }, { key: 'product', label: 'Product' },
+    { key: 'quantity', label: 'Quantity' }, { key: 'status', label: 'Status', render: (row) => <StatusBadge value={row.status} /> },
+    { key: 'qr', label: 'Delivery QR', searchable: false, render: (row) => row.status === 'PENDING' ? <Button variant="quiet" onClick={() => api.download(`/deliveries/${row.delivery_id}/qr.png`, `delivery-${row.delivery_id}.png`).catch((error) => show(error.message, 'error'))}>Download QR</Button> : '—' },
+  ];
+  return <><PageTitle eyebrow="DOORSTEP SCHEDULE" title="Delivery schedule" description="See upcoming and completed deliveries for your subscriptions." action={<Button variant="outline" onClick={resource.refresh}><RefreshCw size={16} />Refresh</Button>} /><DataTable columns={columns} rows={resource.data || []} loading={resource.loading} error={resource.error} onRetry={resource.refresh} emptyTitle="No delivery schedule yet" filters={[{ key: 'status', label: 'status', options: ['PENDING', 'DELIVERED', 'FAILED', 'SKIPPED', 'EXPIRED'].map((value) => ({ value, label: value })) }]} />{toast}</>;
+}
+
+function AdminDeliveries() {
+  const [day, setDay] = useState(businessToday);
+  const resource = useEndpoint(`/deliveries/schedule?date=${day}`);
+  const executives = useEndpoint('/auth/staff');
+  const { show, toast } = useNotice();
+  const columns = [
+    { key: 'customer', label: 'Customer', render: (row) => <div className="table-person"><span className="mini-avatar"><UserGlyph /></span><span><strong>{row.customer}</strong><small>{row.phone} · {row.area}</small></span></div> },
+    { key: 'address', label: 'Delivery address' }, { key: 'product', label: 'Product' }, { key: 'quantity', label: 'Qty' },
+    { key: 'status', label: 'Status', render: (row) => <StatusBadge value={row.status} /> },
+    { key: 'exec_id', label: 'Assigned to', render: (row) => <select className="table-select" aria-label={`Assign ${row.customer}`} value={row.exec_id || ''} onChange={(event) => assignDelivery(row, event.target.value, resource, show)}><option value="">Unassigned</option>{(executives.data || []).filter((exec) => exec.is_active).map((exec) => <option key={exec.exec_id} value={exec.exec_id}>{exec.name} · {exec.area}</option>)}</select> },
+  ];
+  return <><PageTitle eyebrow="ROUTE OPERATIONS" title="Delivery management" description="Review the daily route and assign work to executives by area." action={<Button variant="outline" onClick={() => { resource.refresh(); executives.refresh(); }}><RefreshCw size={16} />Refresh</Button>} />
+    <div className="filter-strip"><label className="date-filter">Delivery date<input className="field" type="date" value={day} onChange={(event) => setDay(event.target.value)} /></label><span className="text-pill">{resource.data?.length || 0} scheduled</span><Button variant="outline" onClick={() => api.download(`/reports/delivery-schedule?date=${day}`, `delivery-schedule-${day}.pdf`).catch((error) => show(error.message, 'error'))}><ArrowDownToLine size={16} />Download PDF</Button></div>
+    <DataTable columns={columns} rows={resource.data || []} loading={resource.loading} error={resource.error} onRetry={resource.refresh} searchHint="Search customer, product or area" emptyTitle="No deliveries for this date" />{toast}</>;
+}
+
+function UserGlyph() { return <Users size={16} />; }
+
+async function assignDelivery(row, execId, resource, show) {
+  if (!execId) { show('Select an active delivery executive.', 'error'); resource.refresh(); return; }
+  try { await api.patch(`/deliveries/${row.delivery_id}/assignment`, { exec_id: Number(execId) }); show(`Delivery assigned to ${execId}.`); resource.refresh(); }
+  catch (error) { show(error.message, 'error'); resource.refresh(); }
+}
+
+function DeliveryToday() {
+  const resource = useEndpoint('/deliveries/today');
+  const { show, toast } = useNotice();
+  const [failingId, setFailingId] = useState(null);
+  const [reason, setReason] = useState('');
+  const pending = resource.data?.filter((item) => item.status === 'PENDING').length || 0;
+  const done = resource.data?.filter((item) => item.status === 'DELIVERED').length || 0;
+  const fail = async (delivery) => {
+    if (!reason.trim()) { show('Enter a reason for the failed delivery.', 'error'); return; }
+    try { await api.post(`/deliveries/${delivery.delivery_id}/fail`, { reason }); show('Delivery exception recorded.'); setFailingId(null); setReason(''); resource.refresh(); }
+    catch (error) { show(error.message, 'error'); }
+  };
+  return <><PageTitle eyebrow="TODAY'S ROUTE" title="Daily overview" description="Your assigned deliveries and customer instructions." action={<Button variant="outline" onClick={resource.refresh}><RefreshCw size={16} />Refresh route</Button>} />
+    {resource.loading ? <Spinner /> : resource.error ? <ErrorState message={resource.error} onRetry={resource.refresh} /> : <>
+      <div className="stats-grid"><StatCard label="Assigned stops" value={resource.data?.length || 0} detail="Today's route" icon={Truck} /><StatCard label="Delivered" value={done} detail="Confirmed today" icon={Check} tone="blue" /><StatCard label="Still pending" value={pending} detail="Awaiting completion" icon={Clock3} tone="gold" /></div>
+      {resource.data?.length ? <div className="delivery-list">{resource.data.map((delivery, index) => <Surface key={delivery.delivery_id} className="delivery-card">
+        <div className="route-index">{String(index + 1).padStart(2, '0')}</div><div className="delivery-main"><div className="delivery-card-title"><div><span className="eyebrow">{delivery.area}</span><h2>{delivery.customer}</h2></div><StatusBadge value={delivery.status} /></div>
+          <div className="delivery-details"><div><span>ADDRESS</span><strong>{delivery.address}</strong></div><div><span>PRODUCT</span><strong>{delivery.product} · {delivery.quantity}</strong></div><div><span>CONTACT</span><strong>{delivery.phone}</strong></div></div>
+          {delivery.status === 'PENDING' && <div className="delivery-controls">{failingId === delivery.delivery_id ? <div className="exception-form"><input className="field" value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Reason for exception" aria-label="Reason for failed delivery" /><Button variant="danger" onClick={() => fail(delivery)}>Submit exception</Button><Button variant="outline" onClick={() => { setFailingId(null); setReason(''); }}>Cancel</Button></div> : <Button variant="danger-quiet" onClick={() => setFailingId(delivery.delivery_id)}>Report failed delivery</Button>}</div>}
+        </div>
+      </Surface>)}</div> : <EmptyState title="No stops assigned today">Your route is clear. Refresh later for new assignments.</EmptyState>}
+    </>}{toast}</>;
+}
+
+function DeliveryHistory() {
+  const resource = useEndpoint('/deliveries/history');
+  const columns = [
+    { key: 'scheduled_date', label: 'Date', render: (row) => formatDate(row.scheduled_date) },
+    { key: 'customer', label: 'Customer' }, { key: 'address', label: 'Address' },
+    { key: 'product', label: 'Product' }, { key: 'quantity', label: 'Qty' },
+    { key: 'status', label: 'Result', render: (row) => <StatusBadge value={row.status} /> },
+    { key: 'exception_reason', label: 'Exception' },
+  ];
+  return <><PageTitle eyebrow="ROUTE HISTORY" title="Delivery history" description="Completed and exception stops assigned to your account." action={<Button variant="outline" onClick={resource.refresh}><RefreshCw size={16} />Refresh</Button>} /><DataTable columns={columns} rows={resource.data || []} loading={resource.loading} error={resource.error} onRetry={resource.refresh} /></>;
+}
+
+function BillingPage({ role }) {
+  const isAdmin = role === 'ADMIN';
+  const resource = useEndpoint(isAdmin ? '/bills/?page=1&per_page=100' : '/bills/mine');
+  const [busy, setBusy] = useState(false);
+  const [month, setMonth] = useState(String(new Date().getMonth() + 1));
+  const [year, setYear] = useState(String(new Date().getFullYear()));
+  const { show, toast } = useNotice();
+  const rows = isAdmin ? resource.data?.items || [] : resource.data || [];
+  const generate = async () => {
+    setBusy(true);
+    try { const result = await api.post('/bills/generate', { month: Number(month), year: Number(year) }); show(`${result.count} invoice${result.count === 1 ? '' : 's'} generated.`); resource.refresh(); }
+    catch (error) { show(error.message, 'error'); } finally { setBusy(false); }
+  };
+  const columns = [
+    { key: 'bill_id', label: 'Invoice' }, ...(isAdmin ? [{ key: 'user_id', label: 'Customer ID' }] : []),
+    { key: 'month', label: 'Billing period', render: (row) => `${String(row.month).padStart(2, '0')} / ${row.year}` },
+    { key: 'total_amount', label: 'Total', render: (row) => money(row.total_amount) },
+    { key: 'amount_paid', label: 'Paid', render: (row) => money(row.amount_paid) },
+    { key: 'outstanding_balance', label: 'Outstanding', render: (row) => money(row.outstanding_balance) },
+    { key: 'payment_status', label: 'Status', render: (row) => <StatusBadge value={row.payment_status} /> },
+    { key: 'pdf', label: 'Invoice PDF', searchable: false, render: (row) => <Button variant="quiet" onClick={() => api.download(`/bills/${row.bill_id}/pdf`, `invoice-${row.bill_id}.pdf`).catch((error) => show(error.message, 'error'))}><ArrowDownToLine size={15} />PDF</Button> },
+  ];
+  return <><PageTitle eyebrow="MONTH-END BILLING" title={isAdmin ? 'Billing' : 'Invoices'} description={isAdmin ? 'Generate monthly invoices from fulfilled orders and delivered subscriptions.' : 'Review your itemized invoices and download PDF copies.'} action={isAdmin ? <Button onClick={generate} disabled={busy}><FileText size={16} />{busy ? 'Generating…' : 'Generate monthly invoices'}</Button> : <Button variant="outline" onClick={resource.refresh}><RefreshCw size={16} />Refresh</Button>} />
+    {isAdmin && <div className="filter-strip"><label className="date-filter">Billing month<select className="field" value={month} onChange={(event) => setMonth(event.target.value)}>{Array.from({ length: 12 }, (_, i) => i + 1).map((item) => <option key={item} value={item}>{new Intl.DateTimeFormat('en', { month: 'long' }).format(new Date(2026, item - 1, 1))}</option>)}</select></label><label className="date-filter">Year<input className="field" type="number" min="2000" max="9999" value={year} onChange={(event) => setYear(event.target.value)} /></label><span className="muted">Only customers with billable activity receive an invoice.</span></div>}
+    <DataTable columns={columns} rows={rows} loading={resource.loading} error={resource.error} onRetry={resource.refresh} emptyTitle="No invoices yet" filters={[{ key: 'payment_status', label: 'payment status', options: ['UNPAID', 'PARTIAL', 'PAID'].map((value) => ({ value, label: value })) }]} />{toast}</>;
+}
+
+function PaymentsPage({ role }) {
+  const isAdmin = role === 'ADMIN';
+  const resource = useEndpoint(isAdmin ? '/bills/?page=1&per_page=100' : '/bills/payments/mine');
+  const [selectedBill, setSelectedBill] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [key, setKey] = useState('');
+  const { show, toast } = useNotice();
+  const { register, handleSubmit, reset, formState: { errors } } = useForm({ defaultValues: { method: 'CASH' } });
+  const rows = isAdmin ? resource.data?.items || [] : resource.data || [];
+  const record = async (data) => {
+    setBusy(true);
+    try { await api.post(`/bills/${selectedBill.bill_id}/payment`, { ...data, amount: Number(data.amount) }, { headers: { 'Idempotency-Key': key } }); show('Payment transaction recorded.'); setSelectedBill(null); reset(); setKey(''); resource.refresh(); }
+    catch (error) { show(error.message, 'error'); } finally { setBusy(false); }
+  };
+  const columns = isAdmin ? [
+    { key: 'bill_id', label: 'Invoice' }, { key: 'user_id', label: 'Customer ID' },
+    { key: 'month', label: 'Period', render: (row) => `${String(row.month).padStart(2, '0')} / ${row.year}` },
+    { key: 'total_amount', label: 'Total', render: (row) => money(row.total_amount) },
+    { key: 'outstanding_balance', label: 'Outstanding', render: (row) => money(row.outstanding_balance) },
+    { key: 'payment_status', label: 'Status', render: (row) => <StatusBadge value={row.payment_status} /> },
+    { key: 'action', label: '', searchable: false, render: (row) => Number(row.outstanding_balance) > 0 ? <Button variant="quiet" onClick={() => { setSelectedBill(row); setKey(newIdempotencyKey()); }}>Record payment</Button> : 'Paid' },
+  ] : [
+    { key: 'payment_id', label: 'Transaction' }, { key: 'bill_id', label: 'Invoice' },
+    { key: 'amount', label: 'Amount', render: (row) => money(row.amount) },
+    { key: 'method', label: 'Method' }, { key: 'reference', label: 'Reference' },
+    { key: 'created_at', label: 'Paid on', render: (row) => formatDate(row.created_at) },
+  ];
+  return <><PageTitle eyebrow="PAYMENT ACTIVITY" title="Payments" description={isAdmin ? 'Record customer payments and review outstanding invoice balances.' : 'Your recorded payment transactions.'} action={<Button variant="outline" onClick={resource.refresh}><RefreshCw size={16} />Refresh</Button>} />
+    <DataTable columns={columns} rows={rows} loading={resource.loading} error={resource.error} onRetry={resource.refresh} emptyTitle="No payments to show" filters={isAdmin ? [{ key: 'payment_status', label: 'payment status', options: ['UNPAID', 'PARTIAL', 'PAID'].map((value) => ({ value, label: value })) }] : []} />
+    {selectedBill && <Modal title={`Record payment · Invoice ${selectedBill.bill_id}`} onClose={() => setSelectedBill(null)}><p className="muted">Record a payment already received by dairy staff. This form does not collect funds. Outstanding balance: <strong>{money(selectedBill.outstanding_balance)}</strong></p><form className="form-grid" onSubmit={handleSubmit(record)}>
+      <FieldInput label="Amount received (₹)" type="number" min="0.01" step="0.01" register={register('amount', { required: 'Enter an amount', min: { value: 0.01, message: 'Amount must be positive' }, max: { value: Number(selectedBill.outstanding_balance), message: 'Cannot exceed outstanding balance' } })} error={errors.amount?.message} />
+      <SelectField label="Payment method" register={register('method', { required: true })} options={['CASH', 'UPI', 'BANK_TRANSFER', 'CARD', 'OTHER'].map((item) => ({ value: item, label: item.replaceAll('_', ' ') }))} />
+      <FieldInput label="Reference (optional)" register={register('reference', { maxLength: 120 })} error={errors.reference?.message} />
+      <div className="form-actions"><Button type="button" variant="outline" onClick={() => setSelectedBill(null)}>Cancel</Button><SubmitButton busy={busy}>Save payment</SubmitButton></div>
+    </form></Modal>}{toast}</>;
+}
+
+function ComplaintsPage({ role }) {
+  const isAdmin = role === 'ADMIN';
+  const resource = useEndpoint(isAdmin ? '/complaints/?page=1&per_page=100' : '/complaints/mine');
+  const staff = useEndpoint(isAdmin ? '/auth/staff' : '/health');
+  const [busy, setBusy] = useState(false);
+  const { show, toast } = useNotice();
+  const { register, handleSubmit, reset, formState: { errors } } = useForm();
+  const submit = async (data) => {
+    setBusy(true);
+    try { await api.post('/complaints/', data); show('Your complaint was submitted.'); reset(); resource.refresh(); }
+    catch (error) { show(error.message, 'error'); } finally { setBusy(false); }
+  };
+  const rows = isAdmin ? resource.data?.items || [] : resource.data || [];
+  const columns = [
+    { key: 'complaint_id', label: 'Case' }, ...(isAdmin ? [{ key: 'user_id', label: 'Customer' }] : []),
+    { key: 'subject', label: 'Subject' }, { key: 'description', label: 'Details' },
+    { key: 'status', label: 'Status', render: (row) => <StatusBadge value={row.status} /> },
+    ...(isAdmin ? [
+      { key: 'assigned_to_user_id', label: 'Assigned to', searchable: false, render: (row) => <select className="table-select" aria-label={`Assign complaint ${row.complaint_id}`} value={row.assigned_to_user_id || ''} onChange={(event) => changeAssignee(row, event.target.value, resource, show)}><option value="">Unassigned</option>{(staff.data || []).filter((person) => person.is_active).map((person) => <option key={person.user_id} value={person.user_id}>{person.name}</option>)}</select> },
+      { key: 'actions', label: 'Update', searchable: false, render: (row) => <ComplaintStatus row={row} refresh={resource.refresh} show={show} /> },
+    ] : [{ key: 'rating', label: 'Rating', render: (row) => row.rating ? `${row.rating} / 5` : row.status === 'RESOLVED' ? <RatingAction row={row} refresh={resource.refresh} show={show} /> : '—' }]),
+  ];
+  return <><PageTitle eyebrow="CUSTOMER CARE" title="Complaints" description={isAdmin ? 'Assign incoming complaints and record resolution notes.' : 'Tell us how we can help with an order or delivery.'} />
+    {!isAdmin && <Surface className="compact-surface"><SectionHeader title="Submit a complaint" detail="Please include clear details so the dairy team can help." /><form className="form-grid" onSubmit={handleSubmit(submit)}>
+      <FieldInput label="Subject" register={register('subject', { required: 'Enter a short subject', maxLength: 150 })} error={errors.subject?.message} />
+      <FormField label="Description" error={errors.description?.message}><textarea className="field textarea" rows="4" {...register('description', { required: 'Describe the issue', maxLength: 10000 })} /></FormField>
+      <div className="form-actions"><SubmitButton busy={busy}>Submit complaint</SubmitButton></div>
+    </form></Surface>}
+    <DataTable columns={columns} rows={rows} loading={resource.loading || staff.loading} error={resource.error || staff.error} onRetry={() => { resource.refresh(); staff.refresh(); }} searchHint="Search subject, case or status" emptyTitle="No complaints" filters={[{ key: 'status', label: 'status', options: ['OPEN', 'IN_PROGRESS', 'RESOLVED'].map((value) => ({ value, label: value.replace('_', ' ') })) }]} />{toast}</>;
+}
+
+function ComplaintStatus({ row, refresh, show }) {
+  const update = async () => {
+    const status = row.status === 'OPEN' ? 'IN_PROGRESS' : row.status === 'IN_PROGRESS' ? 'RESOLVED' : null;
+    if (!status) return;
+    let resolution_notes;
+    if (status === 'RESOLVED') { resolution_notes = window.prompt('Resolution notes for this case:'); if (!resolution_notes?.trim()) return; }
+    try { await api.patch(`/complaints/${row.complaint_id}/status`, { status, resolution_notes }); show(`Case moved to ${status.toLowerCase().replace('_', ' ')}.`); refresh(); }
+    catch (error) { show(error.message, 'error'); }
+  };
+  return row.status === 'RESOLVED' ? 'Resolved' : <Button variant="quiet" onClick={update}>{row.status === 'OPEN' ? 'Start review' : 'Resolve'}</Button>;
+}
+
+function RatingAction({ row, refresh, show }) {
+  const rate = async () => {
+    const value = window.prompt('Rate the resolution from 1 to 5:');
+    if (!value) return;
+    try { await api.post(`/complaints/${row.complaint_id}/rating`, { rating: Number(value) }); show('Thank you for sharing your rating.'); refresh(); }
+    catch (error) { show(error.message, 'error'); }
+  };
+  return <Button variant="quiet" onClick={rate}>Rate resolution</Button>;
+}
+
+async function changeAssignee(row, assigned_to_user_id, resource, show) {
+  try { await api.patch(`/complaints/${row.complaint_id}/assignment`, { assigned_to_user_id: assigned_to_user_id ? Number(assigned_to_user_id) : null }); show('Complaint assignment updated.'); resource.refresh(); }
+  catch (error) { show(error.message, 'error'); }
+}
+
+function SuppliersPage() {
+  const resource = useEndpoint('/suppliers/');
+  const products = useEndpoint('/products/all');
+  const [supplier, setSupplier] = useState(null);
+  const [viewing, setViewing] = useState(null);
+  const { show, toast } = useNotice();
+  const [busy, setBusy] = useState(false);
+  const purchaseKey = useRef({ fingerprint: '', key: '' });
+  const createForm = useForm();
+  const purchaseForm = useForm();
+  const create = async (values) => {
+    setBusy(true);
+    try { await api.post('/suppliers/', values); show('Supplier added.'); createForm.reset(); resource.refresh(); }
+    catch (error) { show(error.message, 'error'); } finally { setBusy(false); }
+  };
+  const purchase = async (values) => {
+    setBusy(true);
+    try {
+      const item = { product_id: Number(values.product_id), quantity: Number(values.quantity), unit_cost: Number(values.unit_cost) };
+      const fingerprint = JSON.stringify({ supplier_id: supplier.supplier_id, item });
+      if (purchaseKey.current.fingerprint !== fingerprint) purchaseKey.current = { fingerprint, key: newIdempotencyKey() };
+      await api.post(`/suppliers/${supplier.supplier_id}/purchases`, { items: [item] }, { headers: { 'Idempotency-Key': purchaseKey.current.key } });
+      show('Purchase received and stock ledger updated.'); purchaseKey.current = { fingerprint: '', key: '' }; setSupplier(null); purchaseForm.reset(); resource.refresh();
+    } catch (error) { show(error.message, 'error'); } finally { setBusy(false); }
+  };
+  const columns = [
+    { key: 'name', label: 'Supplier' }, { key: 'phone', label: 'Phone' }, { key: 'address', label: 'Address' },
+    { key: 'actions', label: '', searchable: false, render: (row) => <div className="table-actions"><Button variant="quiet" onClick={() => editSupplier(row, resource, show)}>Edit</Button><Button variant="quiet" onClick={() => deactivateSupplier(row, resource, show)}>Deactivate</Button><Button variant="quiet" onClick={() => { setSupplier(row); purchaseForm.reset(); }}>Receive purchase</Button><Button variant="quiet" onClick={async () => { try { setViewing({ supplier: row, purchases: await api.get(`/suppliers/${row.supplier_id}/purchases`) }); } catch (error) { show(error.message, 'error'); } }}>History</Button></div> },
+  ];
+  return <><PageTitle eyebrow="PROCUREMENT" title="Suppliers" description="Maintain suppliers and receive purchases directly into inventory." />
+    <Surface className="compact-surface"><SectionHeader title="Add supplier" detail="Supplier contact details are used for purchase records." /><form className="inline-form" onSubmit={createForm.handleSubmit(create)}>
+      <FieldInput label="Supplier name" register={createForm.register('name', { required: 'Required', maxLength: 100 })} error={createForm.formState.errors.name?.message} />
+      <FieldInput label="Phone" register={createForm.register('phone', { required: 'Required', maxLength: 15 })} error={createForm.formState.errors.phone?.message} />
+      <FieldInput label="Address" register={createForm.register('address')} />
+      <div className="form-action-bottom"><SubmitButton busy={busy}>Add supplier</SubmitButton></div>
+    </form></Surface>
+    <DataTable columns={columns} rows={resource.data || []} loading={resource.loading} error={resource.error} onRetry={resource.refresh} searchHint="Search supplier name or phone" emptyTitle="No suppliers added" />
+    {supplier && <Modal title={`Receive purchase · ${supplier.name}`} onClose={() => setSupplier(null)}><form className="form-grid" onSubmit={purchaseForm.handleSubmit(purchase)}>
+      <SelectField label="Product" register={purchaseForm.register('product_id', { required: 'Choose a product' })} error={purchaseForm.formState.errors.product_id?.message} options={(products.data || []).map((p) => ({ value: p.product_id, label: p.name }))} />
+      <FieldInput label="Quantity" type="number" min="0.01" step="0.01" register={purchaseForm.register('quantity', { required: 'Required', min: { value: 0.01, message: 'Must be positive' } })} error={purchaseForm.formState.errors.quantity?.message} />
+      <FieldInput label="Unit cost (₹)" type="number" min="0" step="0.01" register={purchaseForm.register('unit_cost', { required: 'Required', min: 0 })} error={purchaseForm.formState.errors.unit_cost?.message} />
+      <div className="form-actions"><Button type="button" variant="outline" onClick={() => setSupplier(null)}>Cancel</Button><SubmitButton busy={busy}>Receive stock</SubmitButton></div>
+    </form></Modal>}
+    {viewing && <Modal title={`Purchase history · ${viewing.supplier.name}`} onClose={() => setViewing(null)}>
+      {viewing.purchases.length ? <div className="purchase-history">{viewing.purchases.map((item) => <article key={item.purchase_id}><div><strong>Purchase #{item.purchase_id}</strong><span>{formatDate(item.received_at)} · {money(item.total_cost)}</span></div><small>{item.items.map((line) => `${line.product} × ${line.quantity}`).join(' · ')}</small></article>)}</div> : <EmptyState title="No purchases recorded" />}
+    </Modal>}{toast}</>;
+}
+
+async function editSupplier(row, resource, show) {
+  const name = window.prompt('Supplier name:', row.name);
+  if (name === null) return;
+  const phone = window.prompt('Supplier phone:', row.phone);
+  if (phone === null) return;
+  const address = window.prompt('Supplier address:', row.address || '');
+  if (address === null) return;
+  try { await api.put(`/suppliers/${row.supplier_id}`, { name, phone, address }); show('Supplier updated.'); resource.refresh(); }
+  catch (error) { show(error.message, 'error'); }
+}
+
+async function deactivateSupplier(row, resource, show) {
+  if (!window.confirm(`Deactivate ${row.name}? Existing purchase history will remain.`)) return;
+  try { await api.delete(`/suppliers/${row.supplier_id}`); show('Supplier deactivated.'); resource.refresh(); }
+  catch (error) { show(error.message, 'error'); }
+}
+
+function AnalyticsPage() {
+  const resource = useEndpoint('/analytics/summary');
+  return <><PageTitle eyebrow="BUSINESS PERFORMANCE" title="Analytics" description="Charts use current delivered, billed and customer records." action={<Button variant="outline" onClick={resource.refresh}><RefreshCw size={16} />Refresh</Button>} />
+    {resource.loading ? <Spinner /> : resource.error ? <ErrorState message={resource.error} onRetry={resource.refresh} /> : <>
+      <div className="stats-grid"><StatCard label="Revenue billed" value={money(resource.data?.revenue_billed)} icon={Banknote} /><StatCard label="Revenue collected" value={money(resource.data?.revenue_collected)} icon={CreditCard} tone="blue" /><StatCard label="Delivery success" value={`${resource.data?.delivery_success_rate ?? 0}%`} detail="Delivered vs failed or missed attempts" icon={Truck} tone="gold" /><StatCard label="Complaint rating" value={resource.data?.avg_complaint_rating == null ? '—' : `${Number(resource.data.avg_complaint_rating).toFixed(1)} / 5`} icon={Activity} tone="violet" /></div>
+      <div className="dashboard-grid"><Surface><SectionHeader title="Sales by product" detail="Delivered subscription value" />{resource.data?.sales_by_product?.length ? <div className="chart-wrap"><ResponsiveContainer width="100%" height={300}><AreaChart data={resource.data.sales_by_product}><CartesianGrid stroke="#edf1ee" vertical={false} /><XAxis dataKey="label" tickLine={false} axisLine={false} /><YAxis tickFormatter={(value) => `₹${value}`} tickLine={false} axisLine={false} /><Tooltip formatter={(value) => money(value)} /><Area type="monotone" dataKey="value" name="Sales" stroke="#277854" fill="#e7f1e9" /></AreaChart></ResponsiveContainer></div> : <EmptyState title="No sales data yet" />}</Surface>
+        <Surface><SectionHeader title="Sales by area" detail="Delivered subscription value" />{resource.data?.sales_by_area?.length ? <div className="chart-wrap"><ResponsiveContainer width="100%" height={300}><AreaChart data={resource.data.sales_by_area}><CartesianGrid stroke="#edf1ee" vertical={false} /><XAxis dataKey="label" tickLine={false} axisLine={false} /><YAxis tickFormatter={(value) => `₹${value}`} tickLine={false} axisLine={false} /><Tooltip formatter={(value) => money(value)} /><Area type="monotone" dataKey="value" name="Sales" stroke="#d1a14d" fill="#f8f0df" /></AreaChart></ResponsiveContainer></div> : <EmptyState title="No area data yet" />}</Surface></div>
+      <Surface><SectionHeader title="Customer growth" detail="Registered customers by month" />{resource.data?.customer_growth?.length ? <div className="chart-wrap"><ResponsiveContainer width="100%" height={250}><AreaChart data={resource.data.customer_growth}><CartesianGrid stroke="#edf1ee" vertical={false} /><XAxis dataKey="label" tickLine={false} axisLine={false} /><YAxis allowDecimals={false} tickLine={false} axisLine={false} /><Tooltip /><Area type="monotone" dataKey="value" name="Customers" stroke="#3f8060" fill="#e7f1e9" /></AreaChart></ResponsiveContainer></div> : <EmptyState title="No customer growth data yet" />}</Surface>
+    </>}
+  </>;
+}
+
+function ReportsPage() {
+  const [busy, setBusy] = useState('');
+  const [reportDate, setReportDate] = useState(businessToday);
+  const { show, toast } = useNotice();
+  const reports = [
+    ['Sales', 'Sales totals across fulfilled orders and delivered subscriptions', '/reports/sales', 'sales_report'],
+    ['Customers', 'Customer account and contact summary', '/reports/customers', 'customer_report'],
+    ['Billing', 'Invoice totals, payments and outstanding balances', '/reports/billing', 'billing_report'],
+    ['Inventory', 'Current stock with low-stock indicators', '/reports/inventory', 'inventory_status'],
+    ['Inventory movements', 'Stock additions, deductions and adjustments with reasons', '/reports/inventory-movements', 'inventory_movements'],
+    ['Monthly revenue', 'Billed, collected and outstanding by month', '/reports/monthly-revenue', 'monthly_revenue'],
+    ['Pending payments', 'Invoices with an outstanding balance', '/reports/pending-payments', 'pending_payments'],
+    ['Delivery performance', 'Daily completion, failure and pending counts', '/reports/delivery-performance', 'delivery_performance'],
+    ['Customer growth', 'New customer accounts by business month', '/reports/customer-growth', 'customer_growth'],
+    ['Complaints', 'Case status and resolution time summary', '/reports/complaints', 'complaint_summary'],
+  ];
+  const download = async (path, name, format, params = {}) => {
+    setBusy(`${name}-${format}`);
+    try { const query = new URLSearchParams({ format, ...params }); await api.download(`${path}?${query}`, `${name}.${format}`); show(`${name} ${format.toUpperCase()} downloaded.`); }
+    catch (error) { show(error.message, 'error'); } finally { setBusy(''); }
+  };
+  return <><PageTitle eyebrow="BUSINESS REPORTING" title="Reports" description="Download current application records as spreadsheets or PDF route sheets." />
+    <Surface className="report-card"><div className="filter-strip"><label className="date-filter">Sales date<input className="field" type="date" value={reportDate} onChange={(event) => setReportDate(event.target.value)} /></label><Button variant="outline" disabled={Boolean(busy)} onClick={() => download('/reports/sales', 'daily_sales', 'csv', { date: reportDate })}><ArrowDownToLine size={15} />Daily sales CSV</Button><Button variant="outline" disabled={Boolean(busy)} onClick={() => download('/reports/sales', 'daily_sales', 'xlsx', { date: reportDate })}><ArrowDownToLine size={15} />Daily sales Excel</Button></div></Surface>
+    <div className="report-grid">{reports.map(([title, description, path, name]) => <Surface key={title} className="report-card"><div className="report-icon"><FileText size={19} /></div><h2>{title}</h2><p>{description}</p><div className="report-actions"><Button variant="outline" disabled={Boolean(busy)} onClick={() => download(path, name, 'csv')}>{busy === `${name}-csv` ? 'Preparing…' : 'CSV'}</Button><Button variant="outline" disabled={Boolean(busy)} onClick={() => download(path, name, 'xlsx')}>{busy === `${name}-xlsx` ? 'Preparing…' : 'Excel'}</Button></div></Surface>)}</div>
+    <Surface className="report-card"><div className="report-icon"><Truck size={19} /></div><h2>Daily delivery schedule</h2><p>Download customer addresses, route assignment, products and status for a selected date.</p><Button variant="outline" onClick={async () => { const day = window.prompt('Delivery date (YYYY-MM-DD):', businessToday()); if (!day) return; try { await api.download(`/reports/delivery-schedule?date=${day}`, `delivery-schedule-${day}.pdf`); show('Delivery schedule PDF downloaded.'); } catch (error) { show(error.message, 'error'); } }}><ArrowDownToLine size={15} />Download PDF</Button></Surface>{toast}</>;
+}
+
+function SettingsPage() {
+  const resource = useEndpoint('/health');
+  const { user } = useAuth();
+  const apiOrigin = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+  return <><PageTitle eyebrow="WORKSPACE CONFIGURATION" title="Settings" description="Review service connectivity and deployment-managed application settings." action={<Button variant="outline" onClick={resource.refresh}><RefreshCw size={16} />Check API</Button>} />
+    <div className="settings-grid"><Surface><div className="settings-icon"><Activity size={19} /></div><h2>API service</h2>{resource.loading ? <Spinner label="Checking service" /> : resource.error ? <div className="setting-status setting-fail"><span />Unavailable · {resource.error}</div> : <div className="setting-status setting-ok"><span />Healthy · {resource.data?.status}</div>}<p>Health check reports application process status. Database readiness is monitored by deployment health checks.</p></Surface>
+      <Surface><div className="settings-icon"><UserRoundIcon /></div><h2>Your account</h2><dl className="settings-list"><div><dt>Name</dt><dd>{user.name}</dd></div><div><dt>Role</dt><dd>{roleLabel(user.role)}</dd></div><div><dt>Service URL</dt><dd className="setting-url">{apiOrigin}</dd></div></dl><p>Secrets and allowed frontend origins are set in the deployment environment.</p></Surface></div>
+  </>;
+}
+
+function UserRoundIcon() { return <Users size={19} />; }
+
+function ProfilePage() {
+  const resource = useEndpoint('/customers/me');
+  const { show, toast } = useNotice();
+  const [busy, setBusy] = useState(false);
+  const [addressOpen, setAddressOpen] = useState(false);
+  const [editingAddress, setEditingAddress] = useState(null);
+  const { register, handleSubmit, reset, formState: { errors } } = useForm();
+  const addressForm = useForm();
+  useEffect(() => { if (resource.data) reset(resource.data); }, [resource.data, reset]);
+  const save = async (values) => {
+    setBusy(true);
+    try { const updated = await api.put('/customers/me', values); show('Profile updated.'); resource.setData((current) => ({ ...current, ...updated })); }
+    catch (error) { show(error.message, 'error'); } finally { setBusy(false); }
+  };
+  const saveAddress = async (values) => {
+    setBusy(true);
+    try {
+      if (editingAddress) await api.patch(`/customers/me/addresses/${editingAddress.address_id}`, values);
+      else await api.post('/customers/me/addresses', values);
+      show(editingAddress ? 'Address updated.' : 'Address added.'); setAddressOpen(false); setEditingAddress(null); addressForm.reset(); resource.refresh();
+    } catch (error) { show(error.message, 'error'); } finally { setBusy(false); }
+  };
+  const editAddress = (address) => { setEditingAddress(address); addressForm.reset(address); setAddressOpen(true); };
+  const removeAddress = async (address) => {
+    if (!window.confirm(`Remove the ${address.label} address?`)) return;
+    try { await api.delete(`/customers/me/addresses/${address.address_id}`); show('Address removed.'); resource.refresh(); }
+    catch (error) { show(error.message, 'error'); }
+  };
+  return <><PageTitle eyebrow="ACCOUNT DETAILS" title="Profile" description="Keep your contact and default delivery details up to date." />
+    {resource.loading ? <Spinner /> : resource.error ? <ErrorState message={resource.error} onRetry={resource.refresh} /> : <div className="profile-layout">
+      <Surface><SectionHeader title="Personal information" detail="These details help the dairy team complete your delivery." /><form className="form-grid" onSubmit={handleSubmit(save)}>
+        <FieldInput label="Full name" register={register('name', { required: 'Required', maxLength: 100 })} error={errors.name?.message} />
+        <FieldInput label="Email address" type="email" disabled register={register('email')} />
+        <FieldInput label="Phone number" register={register('phone', { required: 'Required', maxLength: 15 })} error={errors.phone?.message} />
+        <FieldInput label="Delivery area" register={register('area', { required: 'Required', maxLength: 60 })} error={errors.area?.message} />
+        <FieldInput label="Default address" register={register('address', { required: 'Required', maxLength: 2000 })} error={errors.address?.message} />
+        <div className="form-actions"><SubmitButton busy={busy}>Save profile</SubmitButton></div>
+      </form></Surface>
+      <Surface><SectionHeader title="Saved addresses" detail="Manage multiple delivery locations from your address book." action={<Button variant="outline" onClick={() => { setEditingAddress(null); addressForm.reset({ label: 'Home', is_default: false }); setAddressOpen(true); }}><CirclePlus size={15} />Add address</Button>} />{resource.data?.addresses?.length ? <div className="address-list">{resource.data.addresses.map((address) => <article key={address.address_id}><div><strong>{address.label}</strong>{address.is_default && <span className="text-pill">Default</span>}</div><p>{address.address}<br />{address.area} · {address.phone}</p><div className="address-actions">{!address.is_default && <Button variant="quiet" onClick={async () => { try { await api.patch(`/customers/me/addresses/${address.address_id}`, { is_default: true }); show('Default address changed.'); resource.refresh(); } catch (error) { show(error.message, 'error'); } }}>Set default</Button>}<Button variant="quiet" onClick={() => editAddress(address)}>Edit</Button><Button variant="danger-quiet" onClick={() => removeAddress(address)}>Remove</Button></div></article>)}</div> : <EmptyState title="No saved addresses" />}</Surface>
+    </div>}
+    {addressOpen && <Modal title={editingAddress ? 'Edit address' : 'Add delivery address'} onClose={() => { setAddressOpen(false); setEditingAddress(null); }}><form className="form-grid" onSubmit={addressForm.handleSubmit(saveAddress)}>
+      <FieldInput label="Label" register={addressForm.register('label', { required: 'Required', maxLength: 40 })} error={addressForm.formState.errors.label?.message} />
+      <FieldInput label="Phone" register={addressForm.register('phone', { required: 'Required', maxLength: 15 })} error={addressForm.formState.errors.phone?.message} />
+      <FieldInput label="Area" register={addressForm.register('area', { required: 'Required', maxLength: 60 })} error={addressForm.formState.errors.area?.message} />
+      <FieldInput label="Address" register={addressForm.register('address', { required: 'Required', maxLength: 2000 })} error={addressForm.formState.errors.address?.message} />
+      <label className="checkbox-field"><input type="checkbox" {...addressForm.register('is_default')} />Make this my default address</label>
+      <div className="form-actions"><Button type="button" variant="outline" onClick={() => setAddressOpen(false)}>Cancel</Button><SubmitButton busy={busy}>Save address</SubmitButton></div>
+    </form></Modal>}{toast}</>;
+}
+
+function NotificationsPage() {
+  const resource = useEndpoint('/notifications/mine?page=1&per_page=100');
+  const { show, toast } = useNotice();
+  const notifications = resource.data?.items || [];
+  const markRead = async (row) => {
+    try { await api.patch(`/notifications/${row.notification_id}/read`, {}); show('Notification marked as read.'); resource.refresh(); }
+    catch (error) { show(error.message, 'error'); }
+  };
+  const markAll = async () => {
+    try { await api.post('/notifications/read-all', {}); show('All notifications marked as read.'); resource.refresh(); }
+    catch (error) { show(error.message, 'error'); }
+  };
+  const columns = [
+    { key: 'subject', label: 'Notification', render: (row) => <div className="notification-copy"><strong>{row.subject || 'MilkRoute update'}</strong><span>{row.message}</span></div> },
+    { key: 'channel', label: 'Channel' }, { key: 'sent_at', label: 'Received', render: (row) => formatDate(row.sent_at) },
+    { key: 'is_read', label: 'Status', render: (row) => <StatusBadge value={row.is_read ? 'READ' : 'UNREAD'} /> },
+    { key: 'action', label: '', searchable: false, render: (row) => !row.is_read ? <Button variant="quiet" onClick={() => markRead(row)}>Mark read</Button> : '—' },
+  ];
+  return <><PageTitle eyebrow="UPDATES & REMINDERS" title="Notifications" description="Delivery and service updates from your MilkRoute account." action={<Button variant="outline" disabled={!notifications.some((n) => !n.is_read)} onClick={markAll}><Check size={16} />Mark all read</Button>} /><DataTable columns={columns} rows={notifications} loading={resource.loading} error={resource.error} onRetry={resource.refresh} emptyTitle="You're all caught up" />{toast}</>;
+}
+
+function VerifyPage() {
+  const [busy, setBusy] = useState(false);
+  const [scannerError, setScannerError] = useState('');
+  const { show, toast } = useNotice();
+  const { register, handleSubmit, setValue, formState: { errors } } = useForm();
+  useEffect(() => {
+    let scanner;
+    try {
+      scanner = new Html5QrcodeScanner('dairyflow-qr-reader', { fps: 8, qrbox: { width: 230, height: 230 }, aspectRatio: 1 }, false);
+      scanner.render((value) => {
+        try {
+          const payload = JSON.parse(value);
+          if (payload.delivery_id && payload.hash) { setValue('delivery_id', String(payload.delivery_id)); setValue('hash', payload.hash); setScannerError('QR scanned. Confirm below to complete delivery.'); }
+          else setScannerError('This QR code is not a MilkRoute delivery code.');
+        } catch { setScannerError('This QR code is not a MilkRoute delivery code.'); }
+      }, () => {});
+    } catch (error) { setScannerError(`Camera scanner unavailable: ${error.message}`); }
+    return () => { if (scanner) scanner.clear().catch(() => {}); };
+  }, [setValue]);
+  const verify = async (data) => {
+    setBusy(true);
+    try { await api.post('/deliveries/verify', { delivery_id: Number(data.delivery_id), hash: data.hash }); show(`Delivery #${data.delivery_id} confirmed.`); setValue('delivery_id', ''); setValue('hash', ''); }
+    catch (error) { show(error.message, 'error'); } finally { setBusy(false); }
+  };
+  return <><PageTitle eyebrow="SECURE HANDOFF" title="QR verification" description="Scan the customer's expiring MilkRoute delivery code or enter it manually." />
+    <div className="verify-grid"><Surface><SectionHeader title="Scan code" detail="Allow camera access to scan a QR from the customer." /><div id="dairyflow-qr-reader" className="qr-scanner" />{scannerError && <p className="muted" role="status">{scannerError}</p>}</Surface>
+      <Surface><SectionHeader title="Confirm delivery" detail="Verification records the handoff and updates inventory." /><form className="form-grid" onSubmit={handleSubmit(verify)}>
+        <FieldInput label="Delivery ID" register={register('delivery_id', { required: 'Scan a QR or enter the delivery ID' })} error={errors.delivery_id?.message} />
+        <FormField label="Secure QR hash" error={errors.hash?.message}><textarea className="field textarea hash-input" rows="3" {...register('hash', { required: 'Scan a QR or enter its hash' })} /></FormField>
+        <div className="verify-note"><BadgeCheck size={18} /><span>Codes expire at the end of their scheduled delivery day and can only be used once by the assigned executive.</span></div>
+        <div className="form-actions"><SubmitButton busy={busy}>Verify and confirm</SubmitButton></div>
+      </form></Surface></div>{toast}</>;
+}

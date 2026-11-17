@@ -16,6 +16,6 @@ def test_complaint_status_and_rating():
 def test_TC012_customer_ratings_require_resolution(client,app):
     customer_headers=login(client,'asha@test.com','Asha@1234');r=client.post('/api/complaints/',json={'subject':'Issue','description':'details'},headers=customer_headers);cid=r.json['complaint_id']
     assert client.post(f'/api/complaints/{cid}/rating',json={'rating':5},headers=customer_headers).status_code==409
-    admin_headers=login(client);assert client.patch(f'/api/complaints/{cid}/status',json={'status':'RESOLVED'},headers=admin_headers).status_code==200
+    admin_headers=login(client);assert client.patch(f'/api/complaints/{cid}/status',json={'status':'RESOLVED','resolution_notes':'Resolved after review'},headers=admin_headers).status_code==200
     assert client.post(f'/api/complaints/{cid}/rating',json={'rating':5},headers=customer_headers).status_code==200
     assert client.post(f'/api/complaints/{cid}/rating',json={'rating':4},headers=customer_headers).status_code==409

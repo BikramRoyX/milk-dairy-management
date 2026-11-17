@@ -1,22 +1,106 @@
-import hashlib,hmac,os
-from datetime import date
-from extensions import db
-from models import Subscription,Delivery,DeliveryExec
+import hashlib
+import hmac
+import secrets
+from calendar import monthrange
+from datetime import date, datetime, time, timezone
+from zoneinfo import ZoneInfo
+from sqlalchemy.exc import IntegrityError
 
-def make_qr_hash(delivery_id,sub_id,scheduled_date):
-    secret=os.getenv('QR_SECRET','local-only-change-me-too').encode();message=f'{delivery_id}|{sub_id}|{scheduled_date.isoformat()}'.encode()
-    return hmac.new(secret,message,hashlib.sha256).hexdigest()
-def is_due(sub,day):
-    if sub.status!='ACTIVE' or sub.start_date>day or (sub.end_date and sub.end_date<day):return False
-    if sub.plan_type=='DAILY':return True
-    if sub.plan_type=='WEEKLY':return sub.start_date.weekday()==day.weekday()
-    return sub.start_date.day==day.day
+from extensions import db
+from models import (Delivery, DeliveryExec, Subscription, SubscriptionSkip)
+from services.audit import record_audit
+from services.notifications import notify_user
+
+BUSINESS_TZ = ZoneInfo('Asia/Kolkata')
+
+
+def business_today():
+    return datetime.now(BUSINESS_TZ).date()
+
+
+def make_qr_hash(delivery_id, sub_id, scheduled_date, nonce='', expires_at=None, customer_id=None):
+    from flask import current_app
+    expires = expires_at.isoformat() if expires_at else ''
+    message = f'{delivery_id}|{customer_id or ""}|{sub_id}|{scheduled_date.isoformat()}|{nonce}|{expires}'.encode()
+    return hmac.new(current_app.config['QR_SECRET'].encode(), message, hashlib.sha256).hexdigest()
+
+
+def qr_expiry(day):
+    local_end = datetime.combine(day, time(23, 59, 59), tzinfo=BUSINESS_TZ)
+    return local_end.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def is_due(subscription, day):
+    if subscription.status != 'ACTIVE' or subscription.start_date > day:
+        return False
+    if subscription.end_date and subscription.end_date < day:
+        return False
+    elapsed = (day - subscription.start_date).days
+    if subscription.plan_type == 'DAILY':
+        return True
+    if subscription.plan_type == 'WEEKLY':
+        return elapsed % 7 == 0
+    if subscription.plan_type == 'MONTHLY':
+        target_day = min(subscription.start_date.day, monthrange(day.year, day.month)[1])
+        return day.day == target_day
+    return False
+
+
 def generate_schedule(day):
-    created=0
-    for sub in Subscription.query.filter_by(status='ACTIVE').all():
-        if not is_due(sub,day) or Delivery.query.filter_by(sub_id=sub.sub_id,scheduled_date=day).first():continue
-        executives=DeliveryExec.query.filter_by(assigned_area=sub.user.area,is_active=True).all()
-        if not executives:continue
-        executive=min(executives,key=lambda e:Delivery.query.filter_by(exec_id=e.exec_id,scheduled_date=day).count())
-        delivery=Delivery(sub_id=sub.sub_id,exec_id=executive.exec_id,scheduled_date=day,status='PENDING');db.session.add(delivery);db.session.flush();delivery.qr_hash=make_qr_hash(delivery.delivery_id,sub.sub_id,day);created+=1
-    db.session.commit();return created
+    created = 0
+    subscriptions = Subscription.query.filter_by(status='ACTIVE').order_by(Subscription.sub_id).all()
+    for subscription in subscriptions:
+        if not is_due(subscription, day):
+            continue
+        if SubscriptionSkip.query.filter_by(sub_id=subscription.sub_id, skip_date=day).first():
+            continue
+        if Delivery.query.filter_by(sub_id=subscription.sub_id, scheduled_date=day).first():
+            continue
+        executives = DeliveryExec.query.filter_by(
+            assigned_area=subscription.user.area, is_active=True).order_by(DeliveryExec.exec_id).all()
+        if not executives:
+            continue
+        executive = min(executives, key=lambda row: Delivery.query.filter_by(
+            exec_id=row.exec_id, scheduled_date=day).count())
+        expiry = qr_expiry(day)
+        # The unique (sub_id, scheduled_date) constraint is the final concurrency
+        # guard. Keep each attempted delivery in a savepoint so a retry/concurrent
+        # worker does not roll back deliveries already scheduled in this batch.
+        savepoint = db.session.begin_nested()
+        try:
+            delivery = Delivery(sub_id=subscription.sub_id, exec_id=executive.exec_id,
+                                scheduled_date=day, status='PENDING',
+                                qr_nonce=secrets.token_urlsafe(18), qr_expires_at=expiry)
+            db.session.add(delivery)
+            db.session.flush()
+            delivery.qr_hash = make_qr_hash(delivery.delivery_id, subscription.sub_id, day,
+                                            delivery.qr_nonce, expiry, subscription.user_id)
+            notify_user(subscription.user, 'Delivery scheduled',
+                        f'{subscription.product.name} delivery is scheduled for {day.isoformat()}.')
+            record_audit(None, 'delivery.schedule', 'delivery', delivery.delivery_id,
+                         {'subscription_id': subscription.sub_id, 'date': day.isoformat()})
+            savepoint.commit()
+            created += 1
+        except IntegrityError:
+            savepoint.rollback()
+    db.session.commit()
+    return created
+
+
+def expire_missed_deliveries(before_day):
+    """Close pending deliveries whose Asia/Kolkata delivery date has passed."""
+    rows = Delivery.query.filter(Delivery.status == 'PENDING',
+                                 Delivery.scheduled_date < before_day).order_by(
+                                     Delivery.delivery_id).with_for_update().all()
+    for delivery in rows:
+        delivery.status = 'EXPIRED'
+        delivery.qr_hash = None
+        delivery.exception_reason = 'Delivery window elapsed without confirmation'
+        user = delivery.subscription.user
+        notify_user(user, 'Delivery missed',
+                    f'{delivery.subscription.product.name} delivery scheduled for '
+                    f'{delivery.scheduled_date.isoformat()} was not confirmed.')
+        record_audit(None, 'delivery.missed', 'delivery', delivery.delivery_id,
+                     {'date': delivery.scheduled_date.isoformat()})
+    db.session.commit()
+    return len(rows)

@@ -1,3 +1,104 @@
-import{useEffect,useState}from'react';import{api}from'./api.js';
-export default function App(){const[role,setRole]=useState(null),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[error,setError]=useState(''),[products,setProducts]=useState([]),[rows,setRows]=useState([]),[message,setMessage]=useState('');async function login(){try{const d=await api('/auth/login',{method:'POST',body:JSON.stringify({email,password})});sessionStorage.setItem('token',d.access_token);setRole(d.role)}catch(e){setError(e.message)}}useEffect(()=>{if(role==='CUSTOMER')api('/products/').then(setProducts).catch(()=>{});if(role==='ADMIN')api('/analytics/summary').then(setRows).catch(()=>{})},[role]);if(!role)return <main className="mx-auto mt-20 max-w-sm space-y-3 rounded bg-white p-6 shadow"><h1 className="text-2xl font-bold">Milk Dairy Login</h1><input className="field" placeholder="Email" value={email} onChange={e=>setEmail(e.target.value)}/><input className="field" type="password" placeholder="Password" value={password} onChange={e=>setPassword(e.target.value)}/>{error&&<p className="text-red-600">{error}</p>}<button className="btn" onClick={login}>Login</button></main>;return <main className="mx-auto max-w-4xl space-y-4 p-6"><header className="flex justify-between"><h1 className="text-2xl font-bold">Milk Dairy · {role}</h1><button className="btn" onClick={()=>{sessionStorage.clear();setRole(null)}}>Log out</button></header>{role==='CUSTOMER'&&<section className="space-y-2"><h2 className="text-xl font-semibold">Product catalogue</h2>{products.map(p=><article className="card" key={p.product_id}>{p.name} · Rs {p.price_per_unit}/{p.unit}<button className="btn ml-3" onClick={async()=>{try{await api('/subscriptions/',{method:'POST',body:JSON.stringify({product_id:p.product_id,quantity:1,plan_type:'DAILY'})});setMessage('Daily subscription created')}catch(e){setMessage(e.message)}}}>Subscribe daily</button></article>)}<p>{message}</p></section>}{role==='DELIVERY'&&<Delivery/>}{role==='ADMIN'&&<section className="card"><h2 className="text-xl font-semibold">Analytics</h2><p>Billed: Rs {rows.revenue_billed??'0'} · Collected: Rs {rows.revenue_collected??'0'} · Delivery success: {rows.delivery_success_rate??0}%</p><p>Use report APIs under /api/reports for PDF and Excel downloads.</p></section>}</main>}
-function Delivery(){const[items,setItems]=useState([]),[message,setMessage]=useState('');useEffect(()=>{api('/deliveries/today').then(setItems).catch(e=>setMessage(e.message))},[]);return <section className="space-y-2"><h2 className="text-xl font-semibold">Today's schedule</h2>{items.map(d=><article className="card" key={d.delivery_id}>{d.customer} · {d.address} · {d.product} × {d.quantity} · {d.status}</article>)}<p>{message}</p><p>QR confirmation is available through POST /api/deliveries/verify.</p></section>}
+import { useState } from 'react';
+import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import {
+  Archive, Bell, Boxes, CalendarDays, ChartNoAxesCombined,
+  ClipboardList, CreditCard, FileBarChart, FileText, HeartHandshake, Home, LogOut, Menu,
+  Milk, Package, Settings, ShoppingBag, ShoppingCart, Truck, UserRound,
+  Users, X,
+} from 'lucide-react';
+import { useAuth } from './auth.jsx';
+import LoginPage, { homeFor } from './pages/LoginPage.jsx';
+import WorkspacePage from './pages/WorkspacePage.jsx';
+
+const navItems = {
+  ADMIN: [
+    ['overview', 'Overview', Home], ['customers', 'Customers', Users], ['employees', 'Employees', UserRound],
+    ['products', 'Products', Milk], ['inventory', 'Inventory', Boxes], ['orders', 'Orders', ShoppingCart],
+    ['subscriptions', 'Subscriptions', CalendarDays], ['deliveries', 'Delivery management', Truck],
+    ['billing', 'Billing', FileText], ['payments', 'Payments', CreditCard], ['complaints', 'Complaints', HeartHandshake],
+    ['suppliers', 'Suppliers', Package], ['analytics', 'Analytics', ChartNoAxesCombined],
+    ['reports', 'Reports', FileBarChart], ['settings', 'Settings', Settings],
+  ],
+  CUSTOMER: [
+    ['home', 'Home', Home], ['products', 'Browse products', Milk], ['subscriptions', 'My subscriptions', CalendarDays],
+    ['deliveries', 'Delivery schedule', Truck], ['orders', 'Order history', ShoppingBag],
+    ['invoices', 'Invoices', FileText], ['payments', 'Payments', CreditCard],
+    ['complaints', 'Complaints', HeartHandshake], ['profile', 'Profile', UserRound],
+  ],
+  DELIVERY: [
+    ['today', 'Daily overview', Home], ['deliveries', 'Assigned deliveries', Truck],
+    ['history', 'Delivery history', Archive], ['verify', 'QR verification', ClipboardList],
+  ],
+};
+
+function RequireRole({ children, roles }) {
+  const { user } = useAuth();
+  const location = useLocation();
+  if (!user) return <Navigate to="/login" replace state={{ from: location }} />;
+  if (!roles.includes(user.role)) return <Navigate to={homeFor(user.role)} replace />;
+  return children;
+}
+
+function Shell() {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const { page = 'overview' } = useParams();
+  const location = useLocation();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const area = location.pathname.split('/')[1];
+  const items = navItems[user.role] || [];
+  const current = items.find(([key]) => key === page)?.[1] || 'Workspace';
+  const prefix = `/${area}`;
+  const signOut = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    await logout();
+    navigate('/login', { replace: true });
+  };
+  const linkList = <nav className="side-nav" aria-label="Main navigation">{items.map(([key, label, Icon]) => (
+    <NavLink key={key} to={`${prefix}/${key}`} onClick={() => setMobileOpen(false)} className={({ isActive }) => `nav-item ${isActive ? 'nav-item-active' : ''}`}>
+      <Icon size={18} strokeWidth={1.8} /><span>{label}</span>{key === 'complaints' && <span className="nav-dot" aria-hidden="true" />}
+    </NavLink>
+  ))}</nav>;
+  return <div className="app-frame">
+    {mobileOpen && <button className="mobile-scrim" aria-label="Close navigation" onClick={() => setMobileOpen(false)} />}
+    <aside className={`sidebar ${mobileOpen ? 'sidebar-open' : ''}`}>
+      <div className="sidebar-brand"><span className="brand-mark"><Milk size={21} /></span><span>MilkRoute</span><button className="icon-button sidebar-close" aria-label="Close navigation" onClick={() => setMobileOpen(false)}><X size={18} /></button></div>
+      <div className="workspace-label">WORKSPACE</div>{linkList}
+      <div className="sidebar-bottom"><div className="service-card"><div className="service-status"><span /> Role-secured workspace</div><div>{roleLabel(user.role)} access</div></div>
+        <div className="user-card">
+          <span className="avatar">{(user.name || 'D').split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span>
+          <span className="user-card-copy"><strong>{user.name}</strong><small>{roleLabel(user.role)}</small></span>
+          <button className="icon-button signout-button" aria-label="Sign out" onClick={(event) => { event.stopPropagation(); signOut(); }}><LogOut size={16} /></button>
+        </div>
+      </div>
+    </aside>
+    <div className="main-column"><header className="topbar"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Menu size={20} /></button>
+        <div className="breadcrumb"><span>{roleLabel(user.role)}</span><span className="crumb-sep">/</span><strong>{current}</strong></div>
+        <div className="topbar-actions"><button className="top-icon" title="Notification center" aria-label="Notification center" onClick={() => navigate(`${prefix}/notifications`)}><Bell size={18} /></button><span className="topbar-divider" /><span className="top-avatar">{(user.name || 'D').slice(0, 1).toUpperCase()}</span><span className="top-user">{user.name}</span></div>
+      </header><main className="content-area"><WorkspacePage role={user.role} page={page} /></main><footer className="app-footer"><span>MilkRoute</span><span>Milk Dairy Management and Home Delivery System</span></footer>
+    </div>
+  </div>;
+}
+
+function roleLabel(role) {
+  return role === 'ADMIN' ? 'Administration' : role === 'DELIVERY' ? 'Delivery team' : 'Customer portal';
+}
+
+export default function App() {
+  return <Routes>
+    <Route path="/" element={<Navigate to="/login" replace />} />
+    <Route path="/login" element={<LoginPage />} />
+    <Route path="/admin/:page" element={<RequireRole roles={['ADMIN']}><Shell /></RequireRole>} />
+    <Route path="/customer/:page" element={<RequireRole roles={['CUSTOMER']}><Shell /></RequireRole>} />
+    <Route path="/delivery/:page" element={<RequireRole roles={['DELIVERY']}><Shell /></RequireRole>} />
+    <Route path="*" element={<RoleRedirect />} />
+  </Routes>;
+}
+
+function RoleRedirect() {
+  const { user } = useAuth();
+  return <Navigate to={user ? homeFor(user.role) : '/login'} replace />;
+}
+

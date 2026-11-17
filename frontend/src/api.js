@@ -1,1 +1,56 @@
-const BASE=import.meta.env.VITE_API_URL||'http://localhost:5000/api';export async function api(path,options={}){const token=sessionStorage.getItem('token');const response=await fetch(BASE+path,{...options,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{}) ,...options.headers}});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Request failed');return data}
+import axios from 'axios';
+
+const baseURL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+export const apiClient = axios.create({ baseURL, timeout: 15000 });
+
+apiClient.interceptors.request.use((config) => {
+  const token = sessionStorage.getItem('token');
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  if (config.data && !(config.data instanceof FormData)) config.headers['Content-Type'] = 'application/json';
+  return config;
+});
+
+apiClient.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error.response?.status;
+    const hasToken = Boolean(sessionStorage.getItem('token'));
+    if (status === 401 && hasToken) {
+      // JWTs live only for this tab session. Clear stale credentials immediately and
+      // let AuthProvider move the user back to sign-in without redirecting on 403.
+      sessionStorage.removeItem('token');
+      sessionStorage.removeItem('user');
+      window.dispatchEvent(new Event('dairyflow:session-expired'));
+    }
+    const payload = error.response?.data;
+    const validation = payload?.errors;
+    const validationMessage = validation && typeof validation === 'object'
+      ? Object.entries(validation).map(([field, messages]) => `${field}: ${Array.isArray(messages) ? messages.join(', ') : messages}`).join('; ')
+      : '';
+    const message = payload?.error || payload?.message || validationMessage || error.message || 'The request could not be completed.';
+    const apiError = new Error(message);
+    apiError.status = status;
+    return Promise.reject(apiError);
+  },
+);
+
+export const api = {
+  get: async (path, config) => (await apiClient.get(path, config)).data,
+  post: async (path, body, config) => (await apiClient.post(path, body, config)).data,
+  put: async (path, body, config) => (await apiClient.put(path, body, config)).data,
+  patch: async (path, body, config) => (await apiClient.patch(path, body, config)).data,
+  delete: async (path, config) => (await apiClient.delete(path, config)).data,
+  download: async (path, filename, config) => {
+    const response = await apiClient.get(path, { ...config, responseType: 'blob' });
+    const url = URL.createObjectURL(response.data);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
+};
+
+export function newIdempotencyKey() {
+  return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
