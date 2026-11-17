@@ -1,0 +1,91 @@
+# MilkRoute Technical Documentation
+
+**Official project title:** Milk Dairy Management and Home Delivery System  
+**Application brand:** MilkRoute  
+**Project context:** IGNOU BCA BCSP-064
+
+## Architecture
+
+- **Frontend:** React 18, Vite, React Router, Axios, React Hook Form, Recharts and Lucide. The Vite build produces static assets in `frontend/dist`; `VITE_API_URL` is public configuration.
+- **Backend:** Flask application factory in `backend/app.py`; REST routes under `backend/routes`; SQLAlchemy models and database extension; JWT authentication and role/ownership enforcement.
+- **Database:** MySQL 8 is the target production engine. SQLite is used for isolated unit tests/local fallback only. Production configuration rejects SQLite.
+- **Background jobs:** Celery and Redis are optional. Set `CELERY_ENABLED=true` with `REDIS_URL` only when deploying Redis, at least one worker and exactly one Beat scheduler. Celery uses `Asia/Kolkata` schedule timezone.
+- **Documents:** PDF/QR outputs are generated in memory. The present application has no upload route and no persistent filesystem requirement for generated outputs.
+- **Deployment templates:** Render API service in repository `render.yaml`; Vercel static/SPA configuration in `frontend/vercel.json`.
+
+## Application startup and configuration
+
+The Flask application loads `Config`, validates secrets/runtime requirements, configures single-origin CORS, initializes SQLAlchemy/JWT, optionally initializes Sentry, registers API blueprints and health endpoints. Production secrets must be distinct, non-placeholder values of at least 32 characters. Production requires a MySQL/MariaDB URI and HTTPS `FRONTEND_ORIGIN`. Configuration templates are in the repository root and `backend/.env.*.example`; copy real settings to a local ignored `.env` or provider secret manager, never into source control.
+
+`GET /api/health/live` and legacy `GET /api/health` are process liveness checks. `GET /api/health/ready` executes `SELECT 1`; if jobs are enabled, it also checks Redis and Celery worker responsiveness. It returns HTTP 503 when a required service is unavailable. These endpoints have not been probed on a deployed service.
+
+Production Flask logs use JSON fields for timestamp, level, logger, message and exception. Do not include credentials/tokens or customer payment details in logs. Optional Sentry reports errors when `SENTRY_DSN` is set, with default PII disabled and tracing off.
+
+## Authentication and role model
+
+Roles are `ADMIN`, `CUSTOMER`, and `DELIVERY`. Access tokens are bearer JWTs; tokens expire after eight hours and revocation/auth-version checks are performed server-side. The frontend currently keeps the token in `sessionStorage`. The API enforces role permissions and object ownership independently of route visibility. See `backend/API.md` for each endpoint's access matrix. Static review is not a substitute for IDOR/authorization runtime tests.
+
+## Business workflows and data integrity
+
+- Orders, payments, stock restocks/adjustments/receipts and QR delivery completion use idempotency keys or terminal state/uniqueness checks as documented in `backend/API.md`.
+- Subscription delivery generation and monthly billing are Celery tasks, not publicly callable endpoints. Their execution depends on configured worker/Beat and Redis.
+- QR validation checks signature, expiry, assignment and replay state before recording completion; inventory change is part of the completion transaction.
+- Manual payment records update invoice balances; no payment gateway is configured.
+- Tax/discount values remain zero pending approved business rates.
+- Business schedule dates use Asia/Kolkata; timestamps are stored in UTC-aware form where implemented.
+
+The behaviors above are source-level implementation observations. The final audit could not execute backend tests or MySQL workflows in this environment.
+
+## API inventory
+
+The detailed route/method/role/request inventory is in [`backend/API.md`](../backend/API.md). Route families include:
+
+| Family | Prefix | Main use |
+|---|---|---|
+| Authentication/staff | `/api/auth` | Registration, login, logout, reset, delivery staff |
+| Customers | `/api/customers` | Admin/customer profiles and addresses |
+| Products | `/api/products` | Catalogue and product administration |
+| Orders | `/api/orders` | Customer orders and admin status transitions |
+| Subscriptions | `/api/subscriptions` | Recurring plan management |
+| Deliveries | `/api/deliveries` | Assignment, schedule, QR, exceptions and history |
+| Billing | `/api/bills` | Invoices, PDF and manual payment records |
+| Inventory | `/api/inventory` | Stock ledger, restock, adjustment and supplier receipt |
+| Suppliers | `/api/suppliers` | Supplier and purchase workflows |
+| Complaints | `/api/complaints` | Customer complaint and admin resolution |
+| Analytics/reports | `/api/analytics`, `/api/reports` | Admin summaries and exports |
+| Notifications | `/api/notifications` | In-app notifications |
+| Health | `/api/health` | Liveness/readiness |
+
+## Database schema and migration status
+
+SQLAlchemy models are in `backend/models.py`; the checked-in `backend/schema.sql` is a base schema for a fresh database. The repository currently has **no Alembic revision history or migration runner**. `backend/scripts/validate_migrations.py` confirms that no Alembic revisions exist; it does not migrate or validate rollback. Do not run the base schema against an existing database. Before production, establish a reviewed initial baseline/upgrade strategy, validate it on disposable MySQL 8, document recovery, then execute only with an approved change plan.
+
+The MySQL schema validator compares selected model/schema properties (tables, columns, unique constraints and foreign keys). It does not currently validate all indexes/check constraints. MySQL validation did not run in the release audit because the MySQL client/service and SQLAlchemy dependency were unavailable.
+
+## Development and validation commands
+
+Typical local commands:
+
+```text
+cd backend
+python -m pip install -r requirements.txt
+python -m pytest -v
+```
+
+```text
+cd frontend
+npm ci
+npm run build
+```
+
+For safe MySQL validation, use a disposable database named `dairy` on local MySQL 8, apply the schema only to that empty disposable database, then run the validator/tests as described in `README.md`. Never set test URLs to production.
+
+Observed release-audit outcomes: Python syntax compilation passed; backend pytest stopped at import due missing `python-dotenv`; Vite build failed because esbuild spawn returned `EPERM`; Render YAML and Vercel JSON parsed; no Alembic revisions exist. See [`TEST_REPORT.md`](TEST_REPORT.md) and [`FINAL_RELEASE_REPORT.md`](FINAL_RELEASE_REPORT.md) for evidence and limits.
+
+## Deployment, monitoring, backup and recovery
+
+Follow [`DEPLOYMENT.md`](DEPLOYMENT.md) for environment separation, Render/Vercel setup, secret handling, HTTPS/domain steps, optional worker configuration, health checks, monitoring, managed database backups, restore drill and rollback. No provider resource, staging/production URL, backup or restore test is currently verified.
+
+## Security and known limitations
+
+See [`SECURITY_REVIEW.md`](SECURITY_REVIEW.md) and [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md). High-severity release blockers include missing migrations and unavailable backend/frontend/MySQL test evidence; previous npm audit output included unresolved high-severity findings. There is no browser E2E runner, no production deployment evidence, and no completed staging verification.

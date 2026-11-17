@@ -1,168 +1,251 @@
 import hashlib
+import hmac
 import re
-import smtplib
-from datetime import datetime, timedelta
-from email.message import EmailMessage
-from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
-from flask import Blueprint, request, jsonify, current_app
-from flask_jwt_extended import create_access_token
-from sqlalchemy import func
+import secrets
+from datetime import datetime, timedelta, timezone
+
+import bcrypt
+from flask import Blueprint, current_app, jsonify, request
+from flask_jwt_extended import (create_access_token, get_jwt, get_jwt_identity,
+                                jwt_required)
+from sqlalchemy import select
+
 from extensions import db
-from models import User, DeliveryExec, LoginAttempt, PasswordReset
+from models import (CustomerAddress, DeliveryExec, LoginAttempt, PasswordResetToken,
+                    RevokedToken, User)
+from services.audit import record_audit
+from services.notifications import send_email
 from . import role_required
 
 bp = Blueprint('auth', __name__, url_prefix='/api/auth')
 EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+GENERIC_RESET_MESSAGE = 'If an active account matches that email, password reset instructions have been sent.'
 
 
 def hash_password(password):
-    import bcrypt
-    return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+    return bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('ascii')
 
 
 def check_password(password, hashed):
-    import bcrypt
     try:
-        return bcrypt.checkpw(password.encode(), hashed.encode())
+        return bcrypt.checkpw(password.encode('utf-8'), hashed.encode('ascii'))
     except (ValueError, TypeError):
         return False
 
 
-def _serializer():
-    secret = current_app.config.get('SECRET_KEY') or current_app.config.get('JWT_SECRET_KEY')
-    if not secret:
-        raise RuntimeError('SECRET_KEY is required for password reset tokens')
-    return URLSafeTimedSerializer(secret, salt='dairy-password-reset-v1')
+def _password_is_valid(value):
+    return isinstance(value, str) and 8 <= len(value) <= 72 and len(value.encode('utf-8')) <= 72
 
 
-def _send_reset_email(user, token):
-    host = current_app.config.get('SMTP_HOST')
-    sender = current_app.config.get('SMTP_FROM')
-    if not host or not sender:
-        current_app.logger.warning('Password reset requested but SMTP is not configured')
-        return False
-    message = EmailMessage()
-    message['Subject'] = 'DairyFlow password reset'
-    message['From'] = sender
-    message['To'] = user.email
-    message.set_content('Use this one-time token to reset your DairyFlow password:\n\n'
-                        + token + '\n\nIt expires in 30 minutes. If you did not request this, ignore this message.')
-    with smtplib.SMTP(host, current_app.config.get('SMTP_PORT', 587), timeout=10) as smtp:
-        smtp.starttls()
-        username = current_app.config.get('SMTP_USER')
-        password = current_app.config.get('SMTP_PASS')
-        if username and password:
-            smtp.login(username, password)
-        smtp.send_message(message)
-    return True
+def _serialize_user(user):
+    return {'user_id': user.user_id, 'name': user.name, 'email': user.email,
+            'role': user.role, 'phone': user.phone, 'area': user.area,
+            'is_active': user.is_active}
 
 
-def _record_failed_login(email, remote_addr):
-    now = datetime.utcnow()
-    cutoff = now - timedelta(minutes=current_app.config['LOGIN_ATTEMPT_WINDOW_MINUTES'])
-    db.session.add(LoginAttempt(email=email[:150], remote_addr=(remote_addr or 'unknown')[:64], attempted_at=now))
-    db.session.query(LoginAttempt).filter(LoginAttempt.attempted_at < cutoff).delete(synchronize_session=False)
-    db.session.commit()
+def _issue_token(user):
+    token = create_access_token(
+        identity=str(user.user_id),
+        additional_claims={'role': user.role, 'auth_version': user.auth_version},
+        expires_delta=timedelta(seconds=current_app.config['JWT_ACCESS_TOKEN_EXPIRES']),
+    )
+    return token
 
 
 @bp.post('/register')
 def register():
-    d = request.get_json(silent=True) or {}
-    required = ('name', 'email', 'password', 'phone', 'address', 'area')
-    if any(not str(d.get(k, '')).strip() for k in required):
+    data = request.get_json(silent=True) or {}
+    fields = ('name', 'email', 'password', 'phone', 'address', 'area')
+    if any(not isinstance(data.get(key), str) or not data[key].strip() for key in fields):
         return jsonify(error='All fields are required'), 400
-    email = str(d['email']).strip().lower()
-    if not EMAIL_RE.match(email) or len(str(d['password'])) < 8:
-        return jsonify(error='Invalid email or password (minimum 8 characters)'), 400
+    email = data['email'].strip().lower()
+    name, phone, address, area = (data[key].strip() for key in ('name', 'phone', 'address', 'area'))
+    password = data['password']
+    if (not EMAIL_RE.fullmatch(email) or len(email) > 150 or len(name) > 100
+            or len(phone) > 15 or len(area) > 60 or not _password_is_valid(password)):
+        return jsonify(error='Invalid registration details'), 400
     if User.query.filter_by(email=email).first():
         return jsonify(error='Email already registered'), 409
-    user = User(name=d['name'].strip(), email=email, password_hash=hash_password(d['password']),
-                role='CUSTOMER', phone=d['phone'].strip(), address=d['address'].strip(), area=d['area'].strip())
+    user = User(name=name, email=email, password_hash=hash_password(password), role='CUSTOMER',
+                phone=phone, address=address, area=area)
     db.session.add(user)
+    db.session.flush()
+    db.session.add(CustomerAddress(user_id=user.user_id, label='Home', address=address,
+                                   area=area, phone=phone, is_default=True))
+    record_audit(user.user_id, 'auth.register', 'user', user.user_id)
     db.session.commit()
     return jsonify(message='Registered', user_id=user.user_id), 201
 
 
+def _login_bucket(email):
+    return hashlib.sha256(email.encode('utf-8')).hexdigest()
+
+
 @bp.post('/login')
 def login():
-    d = request.get_json(silent=True) or {}
-    email = str(d.get('email', '')).strip().lower()[:150]
-    remote_addr = (request.remote_addr or 'unknown')[:64]
-    cutoff = datetime.utcnow() - timedelta(minutes=current_app.config['LOGIN_ATTEMPT_WINDOW_MINUTES'])
-    attempts = LoginAttempt.query.filter(LoginAttempt.email == email,
-        LoginAttempt.remote_addr == remote_addr, LoginAttempt.attempted_at >= cutoff).count()
-    if attempts >= current_app.config['LOGIN_ATTEMPT_LIMIT']:
-        return jsonify(error='Too many login attempts. Try again later.'), 429
-    user = User.query.filter_by(email=email).first()
-    if not user or not check_password(str(d.get('password', '')), user.password_hash):
-        _record_failed_login(email, remote_addr)
+    data = request.get_json(silent=True) or {}
+    email = str(data.get('email', '')).strip().lower()
+    password = data.get('password')
+    if not email or not isinstance(password, str):
         return jsonify(error='Invalid credentials'), 401
-    LoginAttempt.query.filter_by(email=email, remote_addr=remote_addr).delete()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    bucket_key = _login_bucket(email)
+    bucket = db.session.scalar(select(LoginAttempt).where(
+        LoginAttempt.subject_hash == bucket_key).with_for_update())
+    window = timedelta(seconds=current_app.config['LOGIN_WINDOW_SECONDS'])
+    if bucket and now - bucket.window_started_at < window and bucket.attempt_count >= current_app.config['LOGIN_MAX_ATTEMPTS']:
+        retry_after = max(1, int((bucket.window_started_at + window - now).total_seconds()))
+        response = jsonify(error='Too many login attempts. Try again later.')
+        response.headers['Retry-After'] = str(retry_after)
+        db.session.rollback()
+        return response, 429
+    if bucket is None:
+        bucket = LoginAttempt(subject_hash=bucket_key, window_started_at=now, attempt_count=0)
+        db.session.add(bucket)
+        db.session.flush()
+    elif now - bucket.window_started_at >= window:
+        bucket.window_started_at = now
+        bucket.attempt_count = 0
+    bucket.attempt_count += 1
+    user = User.query.filter_by(email=email).first()
+    if not user or not user.is_active or not check_password(password, user.password_hash):
+        db.session.commit()
+        return jsonify(error='Invalid credentials'), 401
+    db.session.delete(bucket)
+    record_audit(user.user_id, 'auth.login', 'user', user.user_id)
     db.session.commit()
-    token = create_access_token(identity=str(user.user_id), additional_claims={'role': user.role},
-                                expires_delta=timedelta(hours=8))
-    return jsonify(access_token=token, role=user.role)
+    return jsonify(access_token=_issue_token(user), role=user.role, user=_serialize_user(user))
+
+
+@bp.post('/logout')
+@jwt_required()
+def logout():
+    claims = get_jwt()
+    user_id = int(get_jwt_identity())
+    if db.session.get(RevokedToken, claims['jti']) is None:
+        expires_at = datetime.fromtimestamp(claims['exp'], tz=timezone.utc).replace(tzinfo=None)
+        db.session.add(RevokedToken(jti=claims['jti'], user_id=user_id, expires_at=expires_at))
+        record_audit(user_id, 'auth.logout', 'token', claims['jti'])
+        db.session.commit()
+    return jsonify(message='Logged out')
 
 
 @bp.post('/password-reset/request')
 def request_password_reset():
-    d = request.get_json(silent=True) or {}
-    email = str(d.get('email', '')).strip().lower()
-    generic = {'message': 'If the account exists, password reset instructions will be sent.'}
-    user = User.query.filter_by(email=email).first() if EMAIL_RE.match(email) else None
-    if user:
-        token = _serializer().dumps({'user_id': user.user_id, 'nonce': datetime.utcnow().timestamp()})
-        reset = PasswordReset(user_id=user.user_id, token_hash=hashlib.sha256(token.encode()).hexdigest(),
-                              expires_at=datetime.utcnow() + timedelta(seconds=current_app.config['PASSWORD_RESET_TTL_SECONDS']))
-        db.session.add(reset)
-        db.session.commit()
+    data = request.get_json(silent=True) or {}
+    email = str(data.get('email', '')).strip().lower()
+    user = User.query.filter_by(email=email, is_active=True).first() if EMAIL_RE.fullmatch(email) else None
+    if user and current_app.config.get('SMTP_HOST'):
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(raw_token.encode('ascii')).hexdigest()
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        db.session.add(PasswordResetToken(
+            user_id=user.user_id, token_hash=token_hash,
+            expires_at=now + timedelta(minutes=current_app.config['PASSWORD_RESET_MINUTES']),
+        ))
+        db.session.flush()
         try:
-            _send_reset_email(user, token)
-        except (OSError, smtplib.SMTPException):
+            send_email(user.email, 'MilkRoute password reset',
+                       f'Use this one-time token to reset your password: {raw_token}\n'
+                       f'It expires in {current_app.config["PASSWORD_RESET_MINUTES"]} minutes.')
+        except Exception:
+            db.session.rollback()
             current_app.logger.exception('Password reset email delivery failed')
-    return jsonify(generic), 202
+            return jsonify(error='Password reset service is temporarily unavailable'), 503
+        record_audit(user.user_id, 'auth.password_reset_requested', 'user', user.user_id)
+        db.session.commit()
+    return jsonify(message=GENERIC_RESET_MESSAGE)
 
 
 @bp.post('/password-reset/confirm')
 def confirm_password_reset():
-    d = request.get_json(silent=True) or {}
-    token, password = str(d.get('token', '')), str(d.get('password', ''))
-    if len(password) < 8:
-        return jsonify(error='Password must be at least 8 characters'), 400
-    try:
-        payload = _serializer().loads(token, max_age=current_app.config['PASSWORD_RESET_TTL_SECONDS'])
-    except (BadSignature, SignatureExpired):
-        return jsonify(error='Invalid or expired reset token'), 400
-    token_hash = hashlib.sha256(token.encode()).hexdigest()
-    reset = PasswordReset.query.filter_by(user_id=payload.get('user_id'), token_hash=token_hash).first()
-    if not reset or reset.used_at or reset.expires_at < datetime.utcnow():
-        return jsonify(error='Invalid or expired reset token'), 400
+    data = request.get_json(silent=True) or {}
+    token = data.get('token')
+    password = data.get('password')
+    if not isinstance(token, str) or not token or not _password_is_valid(password):
+        return jsonify(error='A valid reset token and password are required'), 400
+    token_hash = hashlib.sha256(token.encode('utf-8')).hexdigest()
+    reset = db.session.scalar(select(PasswordResetToken).where(
+        PasswordResetToken.token_hash == token_hash).with_for_update())
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if not reset or reset.used_at or reset.expires_at <= now:
+        return jsonify(error='Reset token is invalid or expired'), 400
     user = db.session.get(User, reset.user_id)
-    if not user:
-        return jsonify(error='Invalid or expired reset token'), 400
+    if not user or not user.is_active:
+        return jsonify(error='Reset token is invalid or expired'), 400
     user.password_hash = hash_password(password)
-    reset.used_at = datetime.utcnow()
+    user.auth_version += 1
+    reset.used_at = now
+    record_audit(user.user_id, 'auth.password_reset', 'user', user.user_id)
     db.session.commit()
-    return jsonify(message='Password updated')
+    return jsonify(message='Password updated. Please log in again.')
 
 
 @bp.post('/staff')
 @role_required('ADMIN')
 def create_staff():
-    d = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True) or {}
     required = ('name', 'email', 'password', 'phone', 'address', 'area', 'assigned_area')
-    if any(not str(d.get(k, '')).strip() for k in required) or len(str(d.get('password', ''))) < 8:
-        return jsonify(error='All fields are required; password must be at least 8 characters'), 400
-    email = d['email'].strip().lower()
-    if not EMAIL_RE.match(email):
-        return jsonify(error='Invalid email'), 400
+    if any(not isinstance(data.get(key), str) or not data[key].strip() for key in required):
+        return jsonify(error='All fields are required'), 400
+    email = data['email'].strip().lower()
+    if (not EMAIL_RE.fullmatch(email) or len(email) > 150 or len(data['name'].strip()) > 100
+            or len(data['phone'].strip()) > 15 or len(data['area'].strip()) > 60
+            or len(data['assigned_area'].strip()) > 60 or not _password_is_valid(data['password'])):
+        return jsonify(error='Invalid staff details'), 400
     if User.query.filter_by(email=email).first():
         return jsonify(error='Email already registered'), 409
-    user = User(name=d['name'].strip(), email=email, password_hash=hash_password(d['password']), role='DELIVERY',
-                phone=d['phone'].strip(), address=d['address'].strip(), area=d['area'].strip())
+    user = User(name=data['name'].strip(), email=email,
+                password_hash=hash_password(data['password']), role='DELIVERY',
+                phone=data['phone'].strip(), address=data['address'].strip(),
+                area=data['area'].strip())
     db.session.add(user)
     db.session.flush()
-    db.session.add(DeliveryExec(user_id=user.user_id, assigned_area=d['assigned_area'].strip(),
-                                vehicle_number=d.get('vehicle_number')))
+    executive = DeliveryExec(user_id=user.user_id, assigned_area=data['assigned_area'].strip(),
+                             vehicle_number=data.get('vehicle_number'))
+    db.session.add(executive)
+    record_audit(int(get_jwt_identity()), 'staff.create', 'user', user.user_id)
     db.session.commit()
-    return jsonify(message='Executive created', user_id=user.user_id), 201
+    return jsonify(message='Executive created', user_id=user.user_id, exec_id=executive.exec_id), 201
+
+
+@bp.get('/staff')
+@role_required('ADMIN')
+def list_staff():
+    rows = (db.session.query(User, DeliveryExec).join(DeliveryExec, DeliveryExec.user_id == User.user_id)
+            .order_by(User.name, User.user_id).all())
+    return jsonify([{'user_id': user.user_id, 'exec_id': executive.exec_id, 'name': user.name,
+                     'email': user.email, 'phone': user.phone, 'area': executive.assigned_area,
+                     'vehicle_number': executive.vehicle_number, 'is_active': user.is_active and executive.is_active}
+                    for user, executive in rows])
+
+
+@bp.patch('/staff/<int:user_id>')
+@role_required('ADMIN')
+def update_staff(user_id):
+    user = User.query.filter_by(user_id=user_id, role='DELIVERY').first()
+    executive = DeliveryExec.query.filter_by(user_id=user_id).first()
+    if not user or not executive:
+        return jsonify(error='Delivery executive not found'), 404
+    data = request.get_json(silent=True) or {}
+    if 'assigned_area' in data:
+        value = data['assigned_area']
+        if not isinstance(value, str) or not value.strip() or len(value.strip()) > 60:
+            return jsonify(error='Invalid assigned_area'), 400
+        executive.assigned_area = value.strip()
+    if 'vehicle_number' in data:
+        value = data['vehicle_number']
+        if value is not None and (not isinstance(value, str) or len(value.strip()) > 20):
+            return jsonify(error='Invalid vehicle_number'), 400
+        executive.vehicle_number = value.strip() or None if value is not None else None
+    if 'is_active' in data:
+        if not isinstance(data['is_active'], bool):
+            return jsonify(error='is_active must be a boolean'), 400
+        if user.is_active != data['is_active']:
+            user.is_active = data['is_active']
+            user.auth_version += 1
+        executive.is_active = data['is_active']
+    record_audit(int(get_jwt_identity()), 'staff.update', 'user', user_id)
+    db.session.commit()
+    return jsonify(message='Delivery executive updated', user_id=user_id,
+                   exec_id=executive.exec_id, is_active=user.is_active and executive.is_active)
