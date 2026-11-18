@@ -42,7 +42,9 @@ def test_payment_creates_a_transaction_and_rejects_overpayment(client, app):
     assert response.json['payment_status'] == 'PARTIAL'
     assert len(response.json['payments']) == 1
     assert client.post(f'/api/bills/{bill_id}/payment', json={'amount': 61}, headers=headers).status_code == 400
-    assert client.get(f'/api/bills/{bill_id}/payments', headers=headers).json[0]['amount'] == '40.00'
+    bill_response = client.get(f'/api/bills/{bill_id}', headers=headers)
+    assert bill_response.status_code == 200
+    assert bill_response.json['payments'][0]['amount'] == '40.00'
 
 
 def test_delivery_confirmation_and_stock_ledger_are_atomic(client, app):

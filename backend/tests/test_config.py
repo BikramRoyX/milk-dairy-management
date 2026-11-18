@@ -1,6 +1,7 @@
 import pytest
 
-from config import validate_production_secrets, validate_test_database_url
+from config import (database_settings, normalize_database_url, validate_production_secrets,
+                    validate_runtime_config, validate_test_database_url)
 
 
 def test_production_secret_validation_rejects_missing_and_placeholders():
@@ -67,5 +68,46 @@ def test_test_configuration_uses_test_database_not_database_url(monkeypatch):
 
 
 def test_test_database_url_rejects_remote_mysql():
-    with pytest.raises(RuntimeError, match='local MySQL'):
+    with pytest.raises(RuntimeError, match='local disposable'):
         validate_test_database_url('mysql+pymysql://user:pass@db.example.invalid/dairy')
+
+
+def test_postgres_urls_are_normalized_for_psycopg3():
+    assert normalize_database_url('postgres://user:secret@db.example.invalid/app') == (
+        'postgresql+psycopg://user:secret@db.example.invalid/app'
+    )
+    assert normalize_database_url('postgresql://user:secret@db.example.invalid/app') == (
+        'postgresql+psycopg://user:secret@db.example.invalid/app'
+    )
+
+
+def test_test_database_url_accepts_only_local_named_postgres_test_database():
+    validate_test_database_url('postgresql+psycopg://user:pass@127.0.0.1:5432/milkroute_test')
+    with pytest.raises(RuntimeError, match='local disposable'):
+        validate_test_database_url('postgresql+psycopg://user:pass@db.example.invalid/milkroute_test')
+    with pytest.raises(RuntimeError, match='end in _test'):
+        validate_test_database_url('postgresql+psycopg://user:pass@127.0.0.1:5432/production')
+
+
+def test_remote_production_postgres_requires_tls():
+    config = {
+        'TESTING': False, 'APP_ENV': 'production',
+        'SQLALCHEMY_DATABASE_URI': 'postgresql+psycopg://user:pass@db.example.invalid/milkroute?sslmode=disable',
+        'JWT_SECRET_KEY': 'dairyflow-jwt-production-secret-0123456789',
+        'QR_SECRET': 'dairyflow-qr-production-secret-9876543210',
+        'FRONTEND_ORIGIN': 'https://milkroute.example', 'CELERY_ENABLED': False,
+    }
+    with pytest.raises(RuntimeError, match='require TLS'):
+        validate_runtime_config(config)
+
+
+def test_config_adds_tls_and_bounded_pool_to_remote_postgres(monkeypatch):
+    monkeypatch.delenv('DB_POOL_SIZE', raising=False)
+    monkeypatch.delenv('DB_MAX_OVERFLOW', raising=False)
+    uri, options = database_settings('postgresql://user:secret@db.example.invalid/milkroute')
+    assert uri.startswith('postgresql+psycopg://')
+    assert 'sslmode=require' in uri
+    assert 'connect_timeout=10' in uri
+    assert options['pool_size'] == 3
+    assert options['max_overflow'] == 1
+    assert options['connect_args']['prepare_threshold'] is None

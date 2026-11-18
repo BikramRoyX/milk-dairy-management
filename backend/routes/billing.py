@@ -31,8 +31,8 @@ def _business_month_utc_bounds(month, year):
         end_local = datetime(year + 1, 1, 1, tzinfo=BUSINESS_TZ)
     else:
         end_local = datetime(year, month + 1, 1, tzinfo=BUSINESS_TZ)
-    return (start_local.astimezone(ZoneInfo('UTC')).replace(tzinfo=None),
-            end_local.astimezone(ZoneInfo('UTC')).replace(tzinfo=None))
+    return (start_local.astimezone(ZoneInfo('UTC')),
+            end_local.astimezone(ZoneInfo('UTC')))
 
 
 def serialize(bill, include_details=True):
@@ -77,7 +77,10 @@ def generate_bill(user, month, year):
         Order.created_at >= start_utc, Order.created_at < end_utc,
     ).order_by(Order.created_at, Order.order_id).all()
     for order in orders:
-        service_day = order.created_at.replace(tzinfo=timezone.utc).astimezone(BUSINESS_TZ).date()
+        created_at = order.created_at
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        service_day = created_at.astimezone(BUSINESS_TZ).date()
         for item in order.items:
             lines.append((f'Order {order.order_id}: {item.product_name}', service_day,
                           item.quantity, item.unit, item.unit_price, item.line_total))

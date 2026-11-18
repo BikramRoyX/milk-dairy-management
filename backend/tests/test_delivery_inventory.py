@@ -12,6 +12,10 @@ def test_UT06_qr_hash_stable(app):
     with app.app_context():
         signature=make_qr_hash(1,1,date(2026,11,1))
         assert signature==make_qr_hash(1,1,date(2026,11,1)) and len(signature)==64
+        old_utc_naive=datetime(2026,11,1,18,29,59)
+        postgres_aware=old_utc_naive.replace(tzinfo=timezone.utc)
+        assert make_qr_hash(1,1,date(2026,11,1),'nonce',old_utc_naive,10)==make_qr_hash(
+            1,1,date(2026,11,1),'nonce',postgres_aware,10)
 def test_UT07_qr_hash_unique(app):
     with app.app_context():
         assert make_qr_hash(1,1,date(2026,11,1))!=make_qr_hash(2,1,date(2026,11,1))
@@ -111,7 +115,7 @@ def test_pending_delivery_is_closed_as_missed(app):
         product=Product(name='Missed Milk',price_per_unit=50,unit='litre',category='Milk',stock_qty=10,reorder_level=2)
         db.session.add_all([driver,product]);db.session.flush();executive=DeliveryExec(user_id=driver.user_id,assigned_area=customer.area);db.session.add(executive);db.session.flush()
         sub=Subscription(user_id=customer.user_id,product_id=product.product_id,quantity=1,plan_type='DAILY',status='ACTIVE',start_date=date.today()-timedelta(days=2))
-        db.session.add(sub);db.session.flush();delivery=Delivery(sub_id=sub.sub_id,exec_id=executive.exec_id,scheduled_date=business_today()-timedelta(days=1),status='PENDING',qr_hash='a'*64,qr_nonce='missed',qr_expires_at=datetime.now(timezone.utc).replace(tzinfo=None)-timedelta(hours=1))
+        db.session.add(sub);db.session.flush();delivery=Delivery(sub_id=sub.sub_id,exec_id=executive.exec_id,scheduled_date=business_today()-timedelta(days=1),status='PENDING',qr_hash='a'*64,qr_nonce='missed',qr_expires_at=datetime.now(timezone.utc)-timedelta(hours=1))
         db.session.add(delivery);db.session.commit();delivery_id=delivery.delivery_id
         assert expire_missed_deliveries(business_today())==1
         row=db.session.get(Delivery,delivery_id)

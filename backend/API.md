@@ -34,10 +34,10 @@ Base path: `/api`. JSON endpoints use `Content-Type: application/json`. Protecte
 
 | Method | Path | Access | Request / result |
 |---|---|---|---|
-| GET | `/products` | Public | Search `q`, filter `category`, paginate; active products. |
+| GET | `/products` | Public | Search `q`, filter `category`, paginate; active products. Returns public availability, not exact stock or reorder quantities. |
 | GET | `/products/categories` | Public | Available category names. |
-| GET | `/products/{product_id}` | Public | Active product details. |
-| GET | `/products/all` | ADMIN | Includes inactive products. |
+| GET | `/products/{product_id}` | Public | Active product details without exact stock or reorder quantities. |
+| GET | `/products/all` | ADMIN | Includes inactive products and exact inventory quantities. |
 | POST | `/products` | ADMIN | Creates `{name,price_per_unit,unit,category,stock_qty?,reorder_level?}`. Initial stock is ledgered. |
 | PUT | `/products/{product_id}` | ADMIN | Updates core product fields; use inventory endpoints for stock. |
 | PATCH | `/products/{product_id}` | ADMIN | Partial product update; supports `is_active`. |

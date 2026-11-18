@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { ArrowRight, Milk, ShieldCheck } from 'lucide-react';
 import { api } from '../api.js';
@@ -8,7 +8,8 @@ import { Button, FieldInput } from '../components/ui.jsx';
 
 export default function LoginPage() {
   const { user, login } = useAuth();
-  const [mode, setMode] = useState('login');
+  const [searchParams] = useSearchParams();
+  const [mode, setMode] = useState(() => searchParams.get('mode') === 'register' ? 'register' : 'login');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -39,14 +40,14 @@ export default function LoginPage() {
   const title = mode === 'login' ? 'Welcome back' : mode === 'register' ? 'Create your account' : mode === 'reset-request' ? 'Reset your password' : 'Choose a new password';
   return <main className="auth-page">
     <section className="auth-brand-panel">
-      <div className="brand-lockup"><span className="brand-mark"><Milk size={24} /></span><span>MilkRoute</span></div>
+      <div className="brand-lockup"><span className="brand-mark"><Milk size={24} /></span><span>Milkroute</span></div>
       <div className="auth-brand-copy"><div className="eyebrow eyebrow-light">MILK DAIRY MANAGEMENT</div><h1>Good dairy, delivered with care.</h1><p>One dependable place to manage customers, recurring deliveries, stock and service.</p>
         <div className="auth-trust"><ShieldCheck size={17} /><span>Secure access for your dairy team</span></div>
       </div>
       <div className="auth-brand-foot">Milk Dairy Management and Home Delivery System</div>
     </section>
     <section className="auth-form-panel"><div className="auth-form-wrap">
-      <div className="mobile-brand brand-lockup"><span className="brand-mark"><Milk size={22} /></span><span>MilkRoute</span></div>
+      <div className="mobile-brand brand-lockup"><span className="brand-mark"><Milk size={22} /></span><span>Milkroute</span></div>
       <div className="eyebrow">MILKROUTE PORTAL</div><h2>{title}</h2><p className="muted">{mode === 'login' ? 'Sign in with the account provided by your dairy.' : mode === 'register' ? 'Create a customer account to place orders and manage delivery.' : 'We will send reset instructions when email delivery is configured.'}</p>
       <form onSubmit={handleSubmit(submit)} className="auth-form">
         {mode === 'register' && <>

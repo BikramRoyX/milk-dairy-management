@@ -8,14 +8,14 @@
 
 - **Frontend:** React 18, Vite, React Router, Axios, React Hook Form, Recharts and Lucide. The Vite build produces static assets in `frontend/dist`; `VITE_API_URL` is public configuration.
 - **Backend:** Flask application factory in `backend/app.py`; REST routes under `backend/routes`; SQLAlchemy models and database extension; JWT authentication and role/ownership enforcement.
-- **Database:** MySQL 8 is the target production engine. SQLite is used for isolated unit tests/local fallback only. Production configuration rejects SQLite.
+- **Database:** Supabase PostgreSQL is the target production engine through Psycopg 3 and SQLAlchemy. Alembic/Flask-Migrate holds the versioned schema. SQLite remains a fast unit-test option; disposable PostgreSQL is required for relational integration checks. Production configuration rejects SQLite and requires TLS for remote PostgreSQL.
 - **Background jobs:** Celery and Redis are optional. Set `CELERY_ENABLED=true` with `REDIS_URL` only when deploying Redis, at least one worker and exactly one Beat scheduler. Celery uses `Asia/Kolkata` schedule timezone.
 - **Documents:** PDF/QR outputs are generated in memory. The present application has no upload route and no persistent filesystem requirement for generated outputs.
 - **Deployment templates:** Render API service in repository `render.yaml`; Vercel static/SPA configuration in `frontend/vercel.json`.
 
 ## Application startup and configuration
 
-The Flask application loads `Config`, validates secrets/runtime requirements, configures single-origin CORS, initializes SQLAlchemy/JWT, optionally initializes Sentry, registers API blueprints and health endpoints. Production secrets must be distinct, non-placeholder values of at least 32 characters. Production requires a MySQL/MariaDB URI and HTTPS `FRONTEND_ORIGIN`. Configuration templates are in the repository root and `backend/.env.*.example`; copy real settings to a local ignored `.env` or provider secret manager, never into source control.
+The Flask application loads `Config`, validates secrets/runtime requirements, configures single-origin CORS, initializes SQLAlchemy/JWT/Alembic, optionally initializes Sentry, registers API blueprints and health endpoints. Production secrets must be distinct, non-placeholder values of at least 32 characters. The target production configuration uses a PostgreSQL URI and HTTPS `FRONTEND_ORIGIN`. Configuration templates are in the repository root and `backend/.env.*.example`; copy real settings to a local ignored `.env` or provider secret manager, never into source control.
 
 `GET /api/health/live` and legacy `GET /api/health` are process liveness checks. `GET /api/health/ready` executes `SELECT 1`; if jobs are enabled, it also checks Redis and Celery worker responsiveness. It returns HTTP 503 when a required service is unavailable. These endpoints have not been probed on a deployed service.
 
@@ -58,7 +58,7 @@ The detailed route/method/role/request inventory is in [`backend/API.md`](../bac
 
 ## Database schema and migration status
 
-SQLAlchemy models are in `backend/models.py`; the checked-in `backend/schema.sql` is a base schema for a fresh database. The repository currently has **no Alembic revision history or migration runner**. `backend/scripts/validate_migrations.py` confirms that no Alembic revisions exist; it does not migrate or validate rollback. Do not run the base schema against an existing database. Before production, establish a reviewed initial baseline/upgrade strategy, validate it on disposable MySQL 8, document recovery, then execute only with an approved change plan.
+SQLAlchemy models are in `backend/models.py`; `backend/migrations/versions/` contains a PostgreSQL-only fresh-database baseline managed by Flask-Migrate/Alembic. `backend/scripts/validate_migrations.py` checks the revision graph, and `backend/scripts/validate_postgres_schema.py` compares PostgreSQL catalog objects with model metadata. The baseline rejects existing application tables and does not import legacy MySQL records. Neither migration execution nor schema comparison has yet passed on a disposable PostgreSQL server in this environment. Do not apply the baseline to an existing database. Existing MySQL data requires a separate reviewed export/import mapping and reconciliation plan.
 
 The MySQL schema validator compares selected model/schema properties (tables, columns, unique constraints and foreign keys). It does not currently validate all indexes/check constraints. MySQL validation did not run in the release audit because the MySQL client/service and SQLAlchemy dependency were unavailable.
 
@@ -80,7 +80,7 @@ npm run build
 
 For safe MySQL validation, use a disposable database named `dairy` on local MySQL 8, apply the schema only to that empty disposable database, then run the validator/tests as described in `README.md`. Never set test URLs to production.
 
-Observed release-audit outcomes: Python syntax compilation passed; backend pytest stopped at import due missing `python-dotenv`; Vite build failed because esbuild spawn returned `EPERM`; Render YAML and Vercel JSON parsed; no Alembic revisions exist. See [`TEST_REPORT.md`](TEST_REPORT.md) and [`FINAL_RELEASE_REPORT.md`](FINAL_RELEASE_REPORT.md) for evidence and limits.
+Earlier release-audit outcomes and the current PostgreSQL implementation validation are recorded separately in [`TEST_REPORT.md`](TEST_REPORT.md) and [`FINAL_RELEASE_REPORT.md`](FINAL_RELEASE_REPORT.md). A PostgreSQL CI job now provisions only a disposable database and checks migration upgrade/downgrade plus model/transaction coverage; its workflow has not been executed from this local worktree.
 
 ## Deployment, monitoring, backup and recovery
 

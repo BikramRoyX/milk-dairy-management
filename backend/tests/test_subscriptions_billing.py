@@ -28,8 +28,8 @@ def test_monthly_subscription_clamps_month_end_and_respects_end_date():
 def test_month_billing_uses_asia_kolkata_boundaries():
     from routes.billing import _business_month_utc_bounds
     start,end=_business_month_utc_bounds(2,2026)
-    assert start==datetime(2026,1,31,18,30)
-    assert end==datetime(2026,2,28,18,30)
+    assert start==datetime(2026,1,31,18,30,tzinfo=timezone.utc)
+    assert end==datetime(2026,2,28,18,30,tzinfo=timezone.utc)
 
 def test_bill_uses_fulfilled_records_and_is_retry_safe(app):
     from routes.billing import generate_bill

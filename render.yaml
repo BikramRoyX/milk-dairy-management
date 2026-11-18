@@ -13,6 +13,14 @@ services:
         value: 3.11.11
       - key: DATABASE_URL
         sync: false
+      - key: DB_POOL_SIZE
+        value: "3"
+      - key: DB_MAX_OVERFLOW
+        value: "1"
+      - key: DB_POOL_TIMEOUT
+        value: "30"
+      - key: DB_POOL_RECYCLE
+        value: "1800"
       - key: JWT_SECRET_KEY
         sync: false
       - key: QR_SECRET

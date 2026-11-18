@@ -36,4 +36,8 @@ def test_product_catalogue_is_public(client, app):
         db.session.commit()
     response = client.get('/api/products/')
     assert response.status_code == 200
-    assert response.json[0]['name'] == 'Whole Milk'
+    product = response.json['items'][0]
+    assert product['name'] == 'Whole Milk'
+    assert product['available'] is True
+    assert 'stock_qty' not in product
+    assert 'reorder_level' not in product

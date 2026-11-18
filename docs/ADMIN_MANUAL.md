@@ -25,10 +25,10 @@ Sign in with an administrator account issued through the approved account provis
 
 - Keep `FRONTEND_ORIGIN` set to the exact HTTPS production frontend origin. Never use wildcard CORS.
 - Keep `DATABASE_URL`, JWT/QR secrets, Redis and SMTP credentials, and Sentry DSN in provider-managed secrets. Rotate secrets through a planned session/token invalidation process.
-- Production must use managed MySQL; SQLite is rejected by production configuration.
+- Target production storage is managed PostgreSQL. Remote PostgreSQL requires TLS; SQLite is rejected by production configuration. MySQL remains in the repository only for the legacy integration path.
 - Do not apply `backend/schema.sql` to an existing database. There are currently no versioned migrations. Schema changes require a reviewed, tested migration and approved backup/deployment procedure.
 - If recurring jobs are enabled, operate one Celery Beat scheduler, a worker and managed Redis. Confirm Asia/Kolkata schedule behavior and monitor failures.
-- Readiness is `GET /api/health/ready`; liveness is `GET /api/health/live`. Readiness checks MySQL and, when jobs are enabled, Redis and a responsive worker.
+- Readiness is `GET /api/health/ready`; liveness is `GET /api/health/live`. Readiness checks the configured database and, when jobs are enabled, Redis and a responsive worker.
 - Follow [DEPLOYMENT.md](DEPLOYMENT.md) for backup, restore, rollback and monitoring requirements. Restore drills must target an isolated database.
 
 ## Incident response

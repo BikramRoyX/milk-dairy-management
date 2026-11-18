@@ -12,12 +12,14 @@ from . import role_required
 bp = Blueprint('products', __name__, url_prefix='/api/products')
 
 
-def serialize(product):
-    return {'product_id': product.product_id, 'name': product.name,
-            'price_per_unit': str(product.price_per_unit), 'unit': product.unit,
-            'category': product.category, 'stock_qty': str(product.stock_qty),
-            'reorder_level': str(product.reorder_level), 'is_active': product.is_active,
-            'available': product.is_active and product.stock_qty > 0}
+def serialize(product, include_inventory=False):
+    result = {'product_id': product.product_id, 'name': product.name,
+              'price_per_unit': str(product.price_per_unit), 'unit': product.unit,
+              'category': product.category, 'is_active': product.is_active,
+              'available': product.is_active and product.stock_qty > 0}
+    if include_inventory:
+        result.update(stock_qty=str(product.stock_qty), reorder_level=str(product.reorder_level))
+    return result
 
 
 def _decimal(value, allow_zero=False):
@@ -83,7 +85,8 @@ def categories():
 @bp.get('/all')
 @role_required('ADMIN')
 def all_products():
-    return jsonify([serialize(product) for product in Product.query.order_by(Product.name).all()])
+    return jsonify([serialize(product, include_inventory=True)
+                    for product in Product.query.order_by(Product.name).all()])
 
 
 @bp.get('/<int:product_id>')
@@ -109,7 +112,7 @@ def add():
                                      stock_after=initial_stock, note='Initial stock'))
     record_audit(int(get_jwt_identity()), 'product.create', 'product', product.product_id)
     db.session.commit()
-    return jsonify(serialize(product)), 201
+    return jsonify(serialize(product, include_inventory=True)), 201
 
 
 @bp.put('/<int:product_id>')
@@ -126,7 +129,7 @@ def update(product_id):
         setattr(product, key, value)
     record_audit(int(get_jwt_identity()), 'product.update', 'product', product_id)
     db.session.commit()
-    return jsonify(serialize(product))
+    return jsonify(serialize(product, include_inventory=True))
 
 
 @bp.patch('/<int:product_id>')
@@ -151,7 +154,7 @@ def patch_product(product_id):
         product.is_active = data['is_active']
     record_audit(int(get_jwt_identity()), 'product.update', 'product', product_id)
     db.session.commit()
-    return jsonify(serialize(product))
+    return jsonify(serialize(product, include_inventory=True))
 
 
 @bp.delete('/<int:product_id>')

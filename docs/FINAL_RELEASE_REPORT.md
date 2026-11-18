@@ -69,7 +69,7 @@ No business workflow below qualifies as **Implemented and tested** from the evid
 |---|---|---|
 | All APIs work | **Not verified** | Endpoint inventory exists in `backend/API.md`; backend pytest failed before collection with missing `dotenv`. |
 | All dashboards work | **Not verified** | Role routes and workspace UI exist; Vite build failed at esbuild spawn (`EPERM`); no browser E2E suite. |
-| Database migrations applied | **Not implemented** | `python scripts/validate_migrations.py` reports no Alembic revisions; no migration runner exists. |
+| Database migrations applied | **Implemented but not tested** | Flask-Migrate and a fresh PostgreSQL baseline now exist; no disposable PostgreSQL service was available to apply or verify it in this implementation run. |
 | No critical authorization defects | **Not verified** | Static security review found server-side role/ownership checks, but no runtime adversarial/API tests ran. High release blockers remain. |
 | Duplicate billing prevented | **Implemented, not fully verified** | Unique customer-period constraint and duplicate handling are documented; MySQL concurrency test not run. |
 | Duplicate subscription deliveries prevented | **Implemented, not fully verified** | Schedule generation uses an idempotency/unique constraint path and authored tests; no staging/concurrency run. |
@@ -88,7 +88,7 @@ No business workflow below qualifies as **Implemented and tested** from the evid
 
 ## Release blockers
 
-High-severity blockers remain: unreviewed frontend dependency audit findings from prior available output; non-runnable backend and frontend verification in this environment; no MySQL integration evidence; and no versioned migration/recovery path. Staging, E2E, backup restoration, production health and production deployment have not been verified. There are also medium security findings recorded in [KNOWN_ISSUES.md](KNOWN_ISSUES.md), including password-reset rate limiting and token/CSP hardening.
+High-severity blockers remain: unreviewed frontend dependency audit findings from prior available output; non-runnable backend verification in this environment; no PostgreSQL migration/integration evidence; and no tested existing-MySQL data conversion or recovery path. Staging, E2E, backup restoration, production health and production deployment have not been verified. There are also medium security findings recorded in [KNOWN_ISSUES.md](KNOWN_ISSUES.md), including password-reset rate limiting and token/CSP hardening.
 
 **Release gate:** keep production release and merge to `main` on hold. First establish a supported CI environment, resolve dependency/security findings, add and validate migrations, deploy an isolated staging environment, run database and three-role end-to-end tests, execute a restore drill, then review the release evidence. Production remains subject to the user's explicit approval.
 
