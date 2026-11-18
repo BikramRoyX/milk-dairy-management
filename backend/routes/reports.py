@@ -15,8 +15,8 @@ bp=Blueprint('reports',__name__,url_prefix='/api/reports')
 BUSINESS_TZ=ZoneInfo('Asia/Kolkata')
 
 def utc_day_bounds(day):
-    start=datetime.combine(day,time.min,tzinfo=BUSINESS_TZ).astimezone(timezone.utc).replace(tzinfo=None)
-    end=datetime.combine(day+timedelta(days=1),time.min,tzinfo=BUSINESS_TZ).astimezone(timezone.utc).replace(tzinfo=None)
+    start=datetime.combine(day,time.min,tzinfo=BUSINESS_TZ).astimezone(timezone.utc)
+    end=datetime.combine(day+timedelta(days=1),time.min,tzinfo=BUSINESS_TZ).astimezone(timezone.utc)
     return start,end
 def safe_cell(value):
     if isinstance(value,str) and value.lstrip().startswith(('=','+','-','@')):
@@ -166,7 +166,10 @@ def delivery_performance():
 def customer_growth():
     counts={}
     for user in User.query.filter_by(role='CUSTOMER').all():
-        created=user.created_at.replace(tzinfo=timezone.utc).astimezone(BUSINESS_TZ)
+        created=user.created_at
+        if created.tzinfo is None:
+            created=created.replace(tzinfo=timezone.utc)
+        created=created.astimezone(BUSINESS_TZ)
         label=created.strftime('%Y-%m')
         counts[label]=counts.get(label,0)+1
     rows=[[month,count] for month,count in sorted(counts.items())]

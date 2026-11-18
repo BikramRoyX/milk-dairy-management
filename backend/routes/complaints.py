@@ -108,7 +108,7 @@ def status(complaint_id):
         return jsonify(error='Invalid resolution notes'), 400
     complaint.status = value
     complaint.resolution_notes = notes.strip() if notes else complaint.resolution_notes
-    complaint.resolved_at = datetime.now(timezone.utc).replace(tzinfo=None) if value == 'RESOLVED' else None
+    complaint.resolved_at = datetime.now(timezone.utc) if value == 'RESOLVED' else None
     customer = db.session.get(User, complaint.user_id)
     notify_user(customer, 'Complaint updated', f'Complaint {complaint_id} status: {value}.', email=True)
     record_audit(int(get_jwt_identity()), 'complaint.status_update', 'complaint', complaint_id,

@@ -88,7 +88,7 @@ def login():
     password = data.get('password')
     if not email or not isinstance(password, str):
         return jsonify(error='Invalid credentials'), 401
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    now = datetime.now(timezone.utc)
     bucket_key = _login_bucket(email)
     bucket = db.session.scalar(select(LoginAttempt).where(
         LoginAttempt.subject_hash == bucket_key).with_for_update())
@@ -123,7 +123,7 @@ def logout():
     claims = get_jwt()
     user_id = int(get_jwt_identity())
     if db.session.get(RevokedToken, claims['jti']) is None:
-        expires_at = datetime.fromtimestamp(claims['exp'], tz=timezone.utc).replace(tzinfo=None)
+        expires_at = datetime.fromtimestamp(claims['exp'], tz=timezone.utc)
         db.session.add(RevokedToken(jti=claims['jti'], user_id=user_id, expires_at=expires_at))
         record_audit(user_id, 'auth.logout', 'token', claims['jti'])
         db.session.commit()
@@ -138,7 +138,7 @@ def request_password_reset():
     if user and current_app.config.get('SMTP_HOST'):
         raw_token = secrets.token_urlsafe(32)
         token_hash = hashlib.sha256(raw_token.encode('ascii')).hexdigest()
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        now = datetime.now(timezone.utc)
         db.session.add(PasswordResetToken(
             user_id=user.user_id, token_hash=token_hash,
             expires_at=now + timedelta(minutes=current_app.config['PASSWORD_RESET_MINUTES']),
@@ -167,7 +167,7 @@ def confirm_password_reset():
     token_hash = hashlib.sha256(token.encode('utf-8')).hexdigest()
     reset = db.session.scalar(select(PasswordResetToken).where(
         PasswordResetToken.token_hash == token_hash).with_for_update())
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    now = datetime.now(timezone.utc)
     if not reset or reset.used_at or reset.expires_at <= now:
         return jsonify(error='Reset token is invalid or expired'), 400
     user = db.session.get(User, reset.user_id)

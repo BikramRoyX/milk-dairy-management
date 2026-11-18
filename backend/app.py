@@ -22,7 +22,7 @@ class JsonLogFormatter(logging.Formatter):
             item['exception'] = self.formatException(record.exc_info)
         return json.dumps(item, ensure_ascii=False)
 from config import Config, validate_runtime_config, validate_test_database_url
-from extensions import db, jwt
+from extensions import db, jwt, migrate
 
 
 def create_app(config_object=Config):
@@ -43,6 +43,8 @@ def create_app(config_object=Config):
     CORS(app, origins=[app.config['FRONTEND_ORIGIN']])
     db.init_app(app)
     jwt.init_app(app)
+    migrate.init_app(app, db, directory=os.path.join(os.path.dirname(__file__), 'migrations'),
+                     compare_type=True, render_as_batch=False)
 
     if app.config.get('SENTRY_DSN'):
         try:

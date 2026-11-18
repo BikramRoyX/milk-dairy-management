@@ -2,7 +2,7 @@
 
 **Status: NOT DEPLOYED — verification not run.**
 
-No staging service, deployment URL, cloud credentials, managed MySQL endpoint, or provider secret configuration was available in the checked-out workspace. No URL is assumed or invented, and no production system was contacted.
+No staging service, deployment URL, cloud credentials, Supabase PostgreSQL endpoint, or provider secret configuration was available in the checked-out workspace. No URL is assumed or invented, and no production system was contacted.
 
 ## Checks
 
@@ -12,14 +12,14 @@ No staging service, deployment URL, cloud credentials, managed MySQL endpoint, o
 | Backend health | Not run | `/api/health/live` and `/api/health/ready` are implemented; no deployed URL. |
 | MySQL connectivity | Not run | No disposable staging MySQL credentials or endpoint. |
 | Redis / worker | Not run | Optional and disabled in the deployment template; no Redis service. |
-| Migrations | Blocked | There is no Alembic/Flask-Migrate configuration or revision history. Do not run `schema.sql` over an existing database. |
+| Migrations | Not run | A fresh-database PostgreSQL Alembic baseline is now checked in. It has not been applied to a disposable PostgreSQL service; do not run it over an existing database. |
 | Frontend deployment | Not run | Vercel configuration is prepared; project/domain/API origin are not configured. |
 | Three-role end-to-end checks | Not run | Requires staging URL, isolated test accounts/data and browser test runner. |
 | HTTPS, custom domain, uptime, error alerts | Not run | Must be configured and verified in the selected provider/monitoring accounts. |
 
 ## Existing local validation limits
 
-During this phase, `python -m py_compile app.py config.py tasks.py` passed; Vercel JSON and Render YAML parsed successfully; and `python scripts/validate_migrations.py` confirmed that there are no Alembic revisions. Backend `pytest` did not collect because `python-dotenv` is missing from the runner. The Vite production build failed because its esbuild child process could not start (`EPERM`). These are local results, not staging results. MySQL was not available. This report does not represent them as passing deployment checks.
+The prior phase recorded Python syntax checks, a backend pytest collection blocker (`python-dotenv` unavailable), a Vite `EPERM` build failure, and no staging deployment. Phase 2 adds a PostgreSQL baseline and CI job, but package installation is still blocked by Windows temporary-file access and no local PostgreSQL service/client is installed. These are local results, not staging results; migration and end-to-end checks remain unverified.
 
 ## Required evidence before staging sign-off
 

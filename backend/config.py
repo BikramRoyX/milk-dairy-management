@@ -39,8 +39,12 @@ def validate_runtime_config(config):
             database_backend = make_url(database_url).get_backend_name()
         except (TypeError, ValueError):
             database_backend = ''
-        if database_backend not in ('mysql', 'mariadb'):
-            errors.append('Production DATABASE_URL must use MySQL or MariaDB; SQLite is not supported')
+        if database_backend not in ('mysql', 'mariadb', 'postgresql'):
+            errors.append('Production DATABASE_URL must use PostgreSQL, MySQL, or MariaDB; SQLite is not supported')
+        elif database_backend == 'postgresql':
+            url = make_url(database_url)
+            if url.host not in ('localhost', '127.0.0.1', '::1') and url.query.get('sslmode') not in ('require', 'verify-ca', 'verify-full'):
+                errors.append('Remote PostgreSQL DATABASE_URL must require TLS with sslmode=require or stronger')
         origin = config.get('FRONTEND_ORIGIN') or ''
         if not origin.startswith('https://') or 'localhost' in origin or '*' in origin:
             errors.append('Production FRONTEND_ORIGIN must be the exact HTTPS frontend origin')
@@ -50,8 +54,49 @@ def validate_runtime_config(config):
         raise RuntimeError('Invalid application secrets: ' + '; '.join(errors))
 
 
+def normalize_database_url(database_url):
+    """Normalize provider PostgreSQL URLs to the pinned Psycopg 3 driver."""
+    if not database_url:
+        return database_url
+    if database_url.startswith('postgres://'):
+        database_url = 'postgresql://' + database_url[len('postgres://'):]
+    url = make_url(database_url)
+    if url.get_backend_name() == 'postgresql' and url.drivername in ('postgresql', 'postgres'):
+        url = url.set(drivername='postgresql+psycopg')
+    return url.render_as_string(hide_password=False)
+
+
+def database_settings(database_url):
+    """Normalize a URL and set bounded PostgreSQL pool/driver options."""
+    normalized = normalize_database_url(database_url)
+    url = make_url(normalized)
+    if url.get_backend_name() != 'postgresql':
+        return normalized, {'pool_pre_ping': True}
+    if url.host not in ('localhost', '127.0.0.1', '::1'):
+        sslmode = url.query.get('sslmode')
+        if sslmode not in (None, 'require', 'verify-ca', 'verify-full'):
+            raise ValueError('Remote PostgreSQL DATABASE_URL must require TLS')
+        options = {}
+        if 'sslmode' not in url.query:
+            options['sslmode'] = 'require'
+        if 'connect_timeout' not in url.query:
+            options['connect_timeout'] = '10'
+        if options:
+            url = url.update_query_dict(options)
+    normalized = url.render_as_string(hide_password=False)
+    return normalized, {
+        'pool_pre_ping': True,
+        'pool_size': max(1, int(os.getenv('DB_POOL_SIZE', '3'))),
+        'max_overflow': max(0, int(os.getenv('DB_MAX_OVERFLOW', '1'))),
+        'pool_timeout': max(1, int(os.getenv('DB_POOL_TIMEOUT', '30'))),
+        'pool_recycle': max(60, int(os.getenv('DB_POOL_RECYCLE', '1800'))),
+        # Supavisor transaction pooling does not support server-side prepared statements.
+        'connect_args': {'prepare_threshold': None},
+    }
+
+
 def validate_test_database_url(database_url):
-    """Restrict test connections to SQLite or a local MySQL instance."""
+    """Only allow SQLite or a local disposable relational database in tests."""
     try:
         url = make_url(database_url)
     except (TypeError, ValueError) as error:
@@ -61,12 +106,17 @@ def validate_test_database_url(database_url):
         return
     if backend in ('mysql', 'mariadb') and url.host in ('localhost', '127.0.0.1', '::1'):
         return
-    raise RuntimeError('TEST_DATABASE_URL must use SQLite or a local MySQL database')
+    if backend == 'postgresql' and url.host in ('localhost', '127.0.0.1', '::1') and url.database:
+        if not (url.database.endswith('_test') or url.database.endswith('_test_db')):
+            raise RuntimeError('Local PostgreSQL TEST_DATABASE_URL database name must end in _test')
+        return
+    raise RuntimeError('TEST_DATABASE_URL must use SQLite or a local disposable MySQL/PostgreSQL database')
 
 
 class Config:
     APP_ENV = os.getenv('APP_ENV', 'development').lower()
-    SQLALCHEMY_DATABASE_URI = os.getenv('DATABASE_URL', 'sqlite:///dairy.db')
+    SQLALCHEMY_DATABASE_URI, SQLALCHEMY_ENGINE_OPTIONS = database_settings(
+        os.getenv('DATABASE_URL', 'sqlite:///dairy.db'))
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     JWT_SECRET_KEY = os.getenv('JWT_SECRET_KEY')
     QR_SECRET = os.getenv('QR_SECRET')

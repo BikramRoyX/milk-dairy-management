@@ -1,5 +1,11 @@
 """Compare the checked-in MySQL base schema with SQLAlchemy model metadata."""
 import os
+import sys
+from pathlib import Path
+
+# Running the CI command directly sets sys.path[0] to this scripts directory.
+# Add the backend root so local modules such as extensions and models resolve.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sqlalchemy import create_engine, inspect
 from sqlalchemy.engine import make_url

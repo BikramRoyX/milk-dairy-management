@@ -62,7 +62,7 @@ def verify():
                     f'{delivery.scheduled_date.isoformat()} was not confirmed.')
         db.session.commit()
         return jsonify(error='Delivery date has passed'), 410
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    now = datetime.now(timezone.utc)
     if not delivery.qr_expires_at or delivery.qr_expires_at <= now:
         delivery.status = 'EXPIRED'
         delivery.qr_hash = None
@@ -145,7 +145,10 @@ def qr(delivery_id):
         return jsonify(error='Forbidden'), 403
     if delivery.status != 'PENDING' or not delivery.qr_hash:
         return jsonify(error='QR unavailable'), 409
-    if not delivery.qr_expires_at or delivery.qr_expires_at <= datetime.now(timezone.utc).replace(tzinfo=None):
+    expires_at = delivery.qr_expires_at
+    if expires_at is not None and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if not expires_at or expires_at <= datetime.now(timezone.utc):
         return jsonify(error='QR expired'), 410
     payload = json.dumps({'delivery_id': delivery.delivery_id, 'hash': delivery.qr_hash}, separators=(',', ':'))
     buffer = io.BytesIO()

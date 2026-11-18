@@ -822,12 +822,12 @@ function NotificationsPage() {
     catch (error) { show(error.message, 'error'); }
   };
   const columns = [
-    { key: 'subject', label: 'Notification', render: (row) => <div className="notification-copy"><strong>{row.subject || 'MilkRoute update'}</strong><span>{row.message}</span></div> },
+    { key: 'subject', label: 'Notification', render: (row) => <div className="notification-copy"><strong>{row.subject || 'Milkroute update'}</strong><span>{row.message}</span></div> },
     { key: 'channel', label: 'Channel' }, { key: 'sent_at', label: 'Received', render: (row) => formatDate(row.sent_at) },
     { key: 'is_read', label: 'Status', render: (row) => <StatusBadge value={row.is_read ? 'READ' : 'UNREAD'} /> },
     { key: 'action', label: '', searchable: false, render: (row) => !row.is_read ? <Button variant="quiet" onClick={() => markRead(row)}>Mark read</Button> : '—' },
   ];
-  return <><PageTitle eyebrow="UPDATES & REMINDERS" title="Notifications" description="Delivery and service updates from your MilkRoute account." action={<Button variant="outline" disabled={!notifications.some((n) => !n.is_read)} onClick={markAll}><Check size={16} />Mark all read</Button>} /><DataTable columns={columns} rows={notifications} loading={resource.loading} error={resource.error} onRetry={resource.refresh} emptyTitle="You're all caught up" />{toast}</>;
+  return <><PageTitle eyebrow="UPDATES & REMINDERS" title="Notifications" description="Delivery and service updates from your Milkroute account." action={<Button variant="outline" disabled={!notifications.some((n) => !n.is_read)} onClick={markAll}><Check size={16} />Mark all read</Button>} /><DataTable columns={columns} rows={notifications} loading={resource.loading} error={resource.error} onRetry={resource.refresh} emptyTitle="You're all caught up" />{toast}</>;
 }
 
 function VerifyPage() {
@@ -843,8 +843,8 @@ function VerifyPage() {
         try {
           const payload = JSON.parse(value);
           if (payload.delivery_id && payload.hash) { setValue('delivery_id', String(payload.delivery_id)); setValue('hash', payload.hash); setScannerError('QR scanned. Confirm below to complete delivery.'); }
-          else setScannerError('This QR code is not a MilkRoute delivery code.');
-        } catch { setScannerError('This QR code is not a MilkRoute delivery code.'); }
+          else setScannerError('This QR code is not a Milkroute delivery code.');
+        } catch { setScannerError('This QR code is not a Milkroute delivery code.'); }
       }, () => {});
     } catch (error) { setScannerError(`Camera scanner unavailable: ${error.message}`); }
     return () => { if (scanner) scanner.clear().catch(() => {}); };
@@ -854,7 +854,7 @@ function VerifyPage() {
     try { await api.post('/deliveries/verify', { delivery_id: Number(data.delivery_id), hash: data.hash }); show(`Delivery #${data.delivery_id} confirmed.`); setValue('delivery_id', ''); setValue('hash', ''); }
     catch (error) { show(error.message, 'error'); } finally { setBusy(false); }
   };
-  return <><PageTitle eyebrow="SECURE HANDOFF" title="QR verification" description="Scan the customer's expiring MilkRoute delivery code or enter it manually." />
+  return <><PageTitle eyebrow="SECURE HANDOFF" title="QR verification" description="Scan the customer's expiring Milkroute delivery code or enter it manually." />
     <div className="verify-grid"><Surface><SectionHeader title="Scan code" detail="Allow camera access to scan a QR from the customer." /><div id="dairyflow-qr-reader" className="qr-scanner" />{scannerError && <p className="muted" role="status">{scannerError}</p>}</Surface>
       <Surface><SectionHeader title="Confirm delivery" detail="Verification records the handoff and updates inventory." /><form className="form-grid" onSubmit={handleSubmit(verify)}>
         <FieldInput label="Delivery ID" register={register('delivery_id', { required: 'Scan a QR or enter the delivery ID' })} error={errors.delivery_id?.message} />

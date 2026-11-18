@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from './auth.jsx';
 import LoginPage, { homeFor } from './pages/LoginPage.jsx';
+import LandingPage from './pages/LandingPage.jsx';
 import WorkspacePage from './pages/WorkspacePage.jsx';
 
 const navItems = {
@@ -64,7 +65,7 @@ function Shell() {
   return <div className="app-frame">
     {mobileOpen && <button className="mobile-scrim" aria-label="Close navigation" onClick={() => setMobileOpen(false)} />}
     <aside className={`sidebar ${mobileOpen ? 'sidebar-open' : ''}`}>
-      <div className="sidebar-brand"><span className="brand-mark"><Milk size={21} /></span><span>MilkRoute</span><button className="icon-button sidebar-close" aria-label="Close navigation" onClick={() => setMobileOpen(false)}><X size={18} /></button></div>
+      <div className="sidebar-brand"><span className="brand-mark"><Milk size={21} /></span><span>Milkroute</span><button className="icon-button sidebar-close" aria-label="Close navigation" onClick={() => setMobileOpen(false)}><X size={18} /></button></div>
       <div className="workspace-label">WORKSPACE</div>{linkList}
       <div className="sidebar-bottom"><div className="service-card"><div className="service-status"><span /> Role-secured workspace</div><div>{roleLabel(user.role)} access</div></div>
         <div className="user-card">
@@ -77,7 +78,7 @@ function Shell() {
     <div className="main-column"><header className="topbar"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Menu size={20} /></button>
         <div className="breadcrumb"><span>{roleLabel(user.role)}</span><span className="crumb-sep">/</span><strong>{current}</strong></div>
         <div className="topbar-actions"><button className="top-icon" title="Notification center" aria-label="Notification center" onClick={() => navigate(`${prefix}/notifications`)}><Bell size={18} /></button><span className="topbar-divider" /><span className="top-avatar">{(user.name || 'D').slice(0, 1).toUpperCase()}</span><span className="top-user">{user.name}</span></div>
-      </header><main className="content-area"><WorkspacePage role={user.role} page={page} /></main><footer className="app-footer"><span>MilkRoute</span><span>Milk Dairy Management and Home Delivery System</span></footer>
+      </header><main className="content-area"><WorkspacePage role={user.role} page={page} /></main><footer className="app-footer"><span>Milkroute</span><span>Milk Dairy Management and Home Delivery System</span></footer>
     </div>
   </div>;
 }
@@ -88,7 +89,7 @@ function roleLabel(role) {
 
 export default function App() {
   return <Routes>
-    <Route path="/" element={<Navigate to="/login" replace />} />
+    <Route path="/" element={<LandingPage />} />
     <Route path="/login" element={<LoginPage />} />
     <Route path="/admin/:page" element={<RequireRole roles={['ADMIN']}><Shell /></RequireRole>} />
     <Route path="/customer/:page" element={<RequireRole roles={['CUSTOMER']}><Shell /></RequireRole>} />
