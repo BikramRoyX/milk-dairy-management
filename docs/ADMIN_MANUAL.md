@@ -13,7 +13,7 @@ Sign in with an administrator account issued through the approved account provis
 3. **Products:** maintain product name, category, unit, price and availability. Do not alter stock directly through product edits when the inventory ledger workflow is available.
 4. **Inventory:** record restocks, adjustments (with reason), or supplier receipts. Review low-stock warnings and movement history. Keep supplier receipts and physical counts aligned.
 5. **Orders:** inspect customer orders and apply supported fulfilment/cancellation transitions. Cancellation reverses stock once where the API transition permits it.
-6. **Subscriptions:** review active plans and customer changes. Schedule generation is performed by the configured Celery job; it must be enabled and monitored before recurring service is promised.
+6. **Subscriptions:** review active plans and customer changes. Generate each delivery date from the Delivery Management page; the operation is safe to retry. No automatic schedule runner is configured.
 7. **Deliveries:** review the schedule, assign only an executive eligible for the customer's area, and monitor completed/failed/expired results. Delivery executives confirm through assigned QR verification.
 8. **Billing:** generate a month for eligible customer deliveries and review line items and balances. The API has a customer/month/year uniqueness constraint. Do not repeatedly retry a timed-out request without checking the bill list.
 9. **Payments:** record a received manual payment with the supported method/reference and an idempotency key. This records a transaction; it does not charge a card or bank account.
@@ -24,11 +24,11 @@ Sign in with an administrator account issued through the approved account provis
 ## Operational controls
 
 - Keep `FRONTEND_ORIGIN` set to the exact HTTPS production frontend origin. Never use wildcard CORS.
-- Keep `DATABASE_URL`, JWT/QR secrets, Redis and SMTP credentials, and Sentry DSN in provider-managed secrets. Rotate secrets through a planned session/token invalidation process.
-- Target production storage is managed PostgreSQL. Remote PostgreSQL requires TLS; SQLite is rejected by production configuration. MySQL remains in the repository only for the legacy integration path.
-- Do not apply `backend/schema.sql` to an existing database. There are currently no versioned migrations. Schema changes require a reviewed, tested migration and approved backup/deployment procedure.
-- If recurring jobs are enabled, operate one Celery Beat scheduler, a worker and managed Redis. Confirm Asia/Kolkata schedule behavior and monitor failures.
-- Readiness is `GET /api/health/ready`; liveness is `GET /api/health/live`. Readiness checks the configured database and, when jobs are enabled, Redis and a responsive worker.
+- Keep `DATABASE_URL` and JWT/QR secrets in provider-managed secrets. Rotate secrets through a planned session/token invalidation process.
+- Target production storage is Supabase PostgreSQL. Remote PostgreSQL requires TLS; SQLite and MySQL are rejected by production configuration.
+- Do not apply legacy `backend/schema.sql` to a database. The first Alembic revision is only for a fresh empty schema; later changes require separate reviewed migrations and an approved backup/deployment procedure.
+- Generate delivery schedules through the admin delivery page. Schedule and invoice commands are also available as one-shot Render Shell commands; there is no background worker or automatic schedule.
+- Readiness is `GET /api/health/ready`; liveness is `GET /api/health/live`. Readiness checks the configured database.
 - Follow [DEPLOYMENT.md](DEPLOYMENT.md) for backup, restore, rollback and monitoring requirements. Restore drills must target an isolated database.
 
 ## Incident response

@@ -1,7 +1,7 @@
 import os
 import json
 import logging
-if os.getenv('APP_ENV', 'development').lower() != 'production':
+if os.getenv('APP_ENV', 'development').lower() not in ('production', 'staging'):
     from dotenv import load_dotenv
     load_dotenv()
 
@@ -28,7 +28,7 @@ from extensions import db, jwt, migrate
 def create_app(config_object=Config):
     app = Flask(__name__)
     app.config.from_object(config_object)
-    if app.config.get('APP_ENV') == 'production':
+    if app.config.get('APP_ENV') in ('production', 'staging'):
         handler = logging.StreamHandler()
         handler.setFormatter(JsonLogFormatter())
         app.logger.handlers.clear()
@@ -45,20 +45,6 @@ def create_app(config_object=Config):
     jwt.init_app(app)
     migrate.init_app(app, db, directory=os.path.join(os.path.dirname(__file__), 'migrations'),
                      compare_type=True, render_as_batch=False)
-
-    if app.config.get('SENTRY_DSN'):
-        try:
-            import sentry_sdk
-            from sentry_sdk.integrations.flask import FlaskIntegration
-        except ImportError as error:
-            raise RuntimeError('SENTRY_DSN is set but sentry-sdk is not installed') from error
-        sentry_sdk.init(
-            dsn=app.config['SENTRY_DSN'],
-            environment=app.config.get('SENTRY_ENVIRONMENT'),
-            integrations=[FlaskIntegration()],
-            send_default_pii=False,
-            traces_sample_rate=0.0,
-        )
 
     @jwt.token_in_blocklist_loader
     def token_is_revoked(_jwt_header, jwt_payload):
@@ -87,28 +73,6 @@ def create_app(config_object=Config):
             db.session.rollback()
             return jsonify(status='unavailable', checks={'database': 'unavailable'}), 503
 
-        if app.config.get('CELERY_ENABLED'):
-            try:
-                import redis
-                redis.from_url(app.config['REDIS_URL'], socket_connect_timeout=1,
-                               socket_timeout=1).ping()
-                checks['redis'] = 'ok'
-            except Exception:
-                app.logger.exception('Readiness check failed: Redis')
-                checks['redis'] = 'unavailable'
-                return jsonify(status='unavailable', checks=checks), 503
-            try:
-                from tasks import celery
-                workers = celery.control.inspect(timeout=1).ping() or {}
-                checks['worker'] = 'ok' if workers else 'unavailable'
-                if not workers:
-                    return jsonify(status='unavailable', checks=checks), 503
-            except Exception:
-                app.logger.exception('Readiness check failed: worker')
-                checks['worker'] = 'unavailable'
-                return jsonify(status='unavailable', checks=checks), 503
-        else:
-            checks.update(redis='not_configured', worker='not_configured')
         return jsonify(status='ok', checks=checks)
 
     @app.errorhandler(ValueError)

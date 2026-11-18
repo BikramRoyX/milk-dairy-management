@@ -18,6 +18,10 @@ class TestConfig:
     QR_SECRET=os.environ['QR_SECRET']
     FRONTEND_ORIGIN='http://localhost:5173'
     JWT_ACCESS_TOKEN_EXPIRES=28800
+    LOGIN_MAX_ATTEMPTS=5
+    LOGIN_WINDOW_SECONDS=900
+    REGISTER_MAX_ATTEMPTS=5
+    PASSWORD_RESET_MAX_ATTEMPTS=5
 @pytest.fixture
 def app():
     application=create_app(TestConfig)

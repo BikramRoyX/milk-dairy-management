@@ -463,6 +463,7 @@ function CustomerDeliveries() {
 
 function AdminDeliveries() {
   const [day, setDay] = useState(businessToday);
+  const [generating, setGenerating] = useState(false);
   const resource = useEndpoint(`/deliveries/schedule?date=${day}`);
   const executives = useEndpoint('/auth/staff');
   const { show, toast } = useNotice();
@@ -472,7 +473,16 @@ function AdminDeliveries() {
     { key: 'status', label: 'Status', render: (row) => <StatusBadge value={row.status} /> },
     { key: 'exec_id', label: 'Assigned to', render: (row) => <select className="table-select" aria-label={`Assign ${row.customer}`} value={row.exec_id || ''} onChange={(event) => assignDelivery(row, event.target.value, resource, show)}><option value="">Unassigned</option>{(executives.data || []).filter((exec) => exec.is_active).map((exec) => <option key={exec.exec_id} value={exec.exec_id}>{exec.name} · {exec.area}</option>)}</select> },
   ];
-  return <><PageTitle eyebrow="ROUTE OPERATIONS" title="Delivery management" description="Review the daily route and assign work to executives by area." action={<Button variant="outline" onClick={() => { resource.refresh(); executives.refresh(); }}><RefreshCw size={16} />Refresh</Button>} />
+  const generateSchedule = async () => {
+    setGenerating(true);
+    try {
+      const result = await api.post('/deliveries/generate', { date: day });
+      show(`${result.created} delivery${result.created === 1 ? '' : 'ies'} scheduled for ${formatDate(day)}.`);
+      resource.refresh();
+    } catch (error) { show(error.message, 'error'); }
+    finally { setGenerating(false); }
+  };
+  return <><PageTitle eyebrow="ROUTE OPERATIONS" title="Delivery management" description="Review the daily route and assign work to executives by area." action={<div className="button-row"><Button onClick={generateSchedule} disabled={generating}><Truck size={16} />{generating ? 'Generating…' : 'Generate schedule'}</Button><Button variant="outline" onClick={() => { resource.refresh(); executives.refresh(); }}><RefreshCw size={16} />Refresh</Button></div>} />
     <div className="filter-strip"><label className="date-filter">Delivery date<input className="field" type="date" value={day} onChange={(event) => setDay(event.target.value)} /></label><span className="text-pill">{resource.data?.length || 0} scheduled</span><Button variant="outline" onClick={() => api.download(`/reports/delivery-schedule?date=${day}`, `delivery-schedule-${day}.pdf`).catch((error) => show(error.message, 'error'))}><ArrowDownToLine size={16} />Download PDF</Button></div>
     <DataTable columns={columns} rows={resource.data || []} loading={resource.loading} error={resource.error} onRetry={resource.refresh} searchHint="Search customer, product or area" emptyTitle="No deliveries for this date" />{toast}</>;
 }

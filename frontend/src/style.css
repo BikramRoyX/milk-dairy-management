@@ -68,12 +68,14 @@ a { color: inherit; text-decoration: none; }
 .content-area { width: 100%; max-width: 1540px; flex: 1; margin: 0 auto; padding: 32px 36px 50px; }
 .app-footer { display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding: 15px 36px 20px; color: #97a198; font-size: 10px; }
 .app-footer span:first-child { color: #66756a; font-weight: 700; }
+.workspace-loading { display: grid; min-height: 180px; place-items: center; color: #6f7e73; font-size: 12px; }
 .page-title { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin: 0 0 24px; }
 .page-title h1 { margin: 6px 0 5px; color: #203128; font-family: Manrope, sans-serif; font-size: clamp(25px, 3vw, 31px); font-weight: 750; letter-spacing: -.055em; line-height: 1.17; }
 .page-title p { margin: 0; color: #768278; font-size: 12px; line-height: 1.6; }
 .eyebrow { color: #6d8e78; font-size: 9px; font-weight: 700; letter-spacing: .13em; }
 .eyebrow-light { color: #adcdb3; }
 .page-action { flex: 0 0 auto; }
+.button-row { display: flex; align-items: center; gap: 8px; }
 .stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 17px; }
 .stat-card { position: relative; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 16px 16px 14px; background: white; box-shadow: 0 2px 6px #21382b05; }
 .stat-icon { display: grid; width: 32px; height: 32px; place-items: center; margin-bottom: 14px; border-radius: 8px; background: var(--green-50); color: var(--green-700); }
@@ -237,6 +239,18 @@ tbody tr:hover { background: #fbfcfa; }
 .auth-form-wrap h2 { margin: 8px 0 6px; font-family: Manrope, sans-serif; font-size: 28px; letter-spacing: -.055em; }
 .auth-form-wrap > .muted { margin: 0 0 23px; }
 .auth-form { display: flex; flex-direction: column; gap: 13px; }
+.review-demo-panel { margin: 18px 0; border: 1px solid #d9e7da; border-radius: 10px; padding: 13px; background: #f4f8f2; }
+.review-demo-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.review-demo-heading h3 { margin: 4px 0 0; color: #274832; font-size: 14px; }
+.review-demo-badge { border-radius: 20px; padding: 5px 7px; background: #e2eee1; color: #406f49; font-size: 8px; font-weight: 800; letter-spacing: .06em; white-space: nowrap; }
+.review-demo-panel > p { margin: 9px 0 11px; color: #67776a; font-size: 10px; line-height: 1.55; }
+.review-demo-accounts { display: grid; gap: 6px; }
+.review-demo-accounts button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid #e1eae0; border-radius: 7px; padding: 8px 9px; background: #fff; text-align: left; }
+.review-demo-accounts button:hover, .review-demo-accounts button:focus-visible { border-color: #7fa181; outline: 2px solid #a9c5a9; outline-offset: 1px; }
+.review-demo-accounts button > span:first-child { display: grid; min-width: 0; gap: 3px; }
+.review-demo-accounts strong { overflow: hidden; color: #314b37; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.review-demo-accounts small { color: #7f8c80; font-size: 9px; }
+.review-demo-use { flex: 0 0 auto; color: #397148; font-size: 9px; font-weight: 800; }
 .auth-submit { width: 100%; justify-content: space-between; margin-top: 5px; padding: 11px 14px; }
 .auth-links { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 16px; }
 .auth-links button { border: 0; padding: 4px 0; background: none; color: var(--green-700); font-size: 10px; font-weight: 600; }
@@ -270,6 +284,8 @@ tbody tr:hover { background: #fbfcfa; }
   .page-title { align-items: flex-start; flex-direction: column; gap: 12px; margin-bottom: 18px; }
   .page-action { width: 100%; }
   .page-action > .button { width: 100%; }
+  .page-action .button-row { width: 100%; flex-wrap: wrap; }
+  .page-action .button-row > .button { flex: 1; }
   .dashboard-grid, .profile-layout, .verify-grid, .settings-grid { grid-template-columns: 1fr; }
   .inline-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .inline-form .form-action-bottom { grid-column: 1 / -1; }

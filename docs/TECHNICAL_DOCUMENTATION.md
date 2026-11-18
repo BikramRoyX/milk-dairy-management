@@ -9,17 +9,17 @@
 - **Frontend:** React 18, Vite, React Router, Axios, React Hook Form, Recharts and Lucide. The Vite build produces static assets in `frontend/dist`; `VITE_API_URL` is public configuration.
 - **Backend:** Flask application factory in `backend/app.py`; REST routes under `backend/routes`; SQLAlchemy models and database extension; JWT authentication and role/ownership enforcement.
 - **Database:** Supabase PostgreSQL is the target production engine through Psycopg 3 and SQLAlchemy. Alembic/Flask-Migrate holds the versioned schema. SQLite remains a fast unit-test option; disposable PostgreSQL is required for relational integration checks. Production configuration rejects SQLite and requires TLS for remote PostgreSQL.
-- **Background jobs:** Celery and Redis are optional. Set `CELERY_ENABLED=true` with `REDIS_URL` only when deploying Redis, at least one worker and exactly one Beat scheduler. Celery uses `Asia/Kolkata` schedule timezone.
+- **Scheduled operations:** Delivery schedule generation is available to administrators and as a retry-safe one-shot command; monthly billing is manually triggered from the admin interface or one-shot command. No separate scheduler/worker or Redis service is required or configured.
 - **Documents:** PDF/QR outputs are generated in memory. The present application has no upload route and no persistent filesystem requirement for generated outputs.
 - **Deployment templates:** Render API service in repository `render.yaml`; Vercel static/SPA configuration in `frontend/vercel.json`.
 
 ## Application startup and configuration
 
-The Flask application loads `Config`, validates secrets/runtime requirements, configures single-origin CORS, initializes SQLAlchemy/JWT/Alembic, optionally initializes Sentry, registers API blueprints and health endpoints. Production secrets must be distinct, non-placeholder values of at least 32 characters. The target production configuration uses a PostgreSQL URI and HTTPS `FRONTEND_ORIGIN`. Configuration templates are in the repository root and `backend/.env.*.example`; copy real settings to a local ignored `.env` or provider secret manager, never into source control.
+The Flask application loads `Config`, validates secrets/runtime requirements, configures single-origin CORS, initializes SQLAlchemy/JWT/Alembic, registers API blueprints and health endpoints. Production secrets must be distinct, non-placeholder values of at least 32 characters. The target production configuration uses a PostgreSQL URI and HTTPS `FRONTEND_ORIGIN`. Configuration templates are in the repository root and `backend/.env.*.example`; copy real settings to a local ignored `.env` or provider secret manager, never into source control.
 
-`GET /api/health/live` and legacy `GET /api/health` are process liveness checks. `GET /api/health/ready` executes `SELECT 1`; if jobs are enabled, it also checks Redis and Celery worker responsiveness. It returns HTTP 503 when a required service is unavailable. These endpoints have not been probed on a deployed service.
+`GET /api/health/live` and legacy `GET /api/health` are process liveness checks. `GET /api/health/ready` executes `SELECT 1` and returns HTTP 503 when the database is unavailable. These endpoints have not been probed on a deployed service.
 
-Production Flask logs use JSON fields for timestamp, level, logger, message and exception. Do not include credentials/tokens or customer payment details in logs. Optional Sentry reports errors when `SENTRY_DSN` is set, with default PII disabled and tracing off.
+Production Flask logs use JSON fields for timestamp, level, logger, message and exception. Do not include credentials/tokens or customer payment details in logs. Render service logs and readiness endpoints are the configured operational visibility; no separate error-monitoring vendor is configured.
 
 ## Authentication and role model
 
@@ -28,13 +28,13 @@ Roles are `ADMIN`, `CUSTOMER`, and `DELIVERY`. Access tokens are bearer JWTs; to
 ## Business workflows and data integrity
 
 - Orders, payments, stock restocks/adjustments/receipts and QR delivery completion use idempotency keys or terminal state/uniqueness checks as documented in `backend/API.md`.
-- Subscription delivery generation and monthly billing are Celery tasks, not publicly callable endpoints. Their execution depends on configured worker/Beat and Redis.
+- Admins can generate a delivery schedule with `POST /api/deliveries/generate`; monthly billing is manually triggered through the admin API. Both workflows are also available as one-shot maintenance commands and use idempotency safeguards. No background worker or recurring scheduler is configured.
 - QR validation checks signature, expiry, assignment and replay state before recording completion; inventory change is part of the completion transaction.
 - Manual payment records update invoice balances; no payment gateway is configured.
 - Tax/discount values remain zero pending approved business rates.
 - Business schedule dates use Asia/Kolkata; timestamps are stored in UTC-aware form where implemented.
 
-The behaviors above are source-level implementation observations. The final audit could not execute backend tests or MySQL workflows in this environment.
+The behaviors above are source-level implementation observations. Backend tests and PostgreSQL workflows could not execute in this environment because required Python dependencies and a disposable PostgreSQL service were unavailable.
 
 ## API inventory
 
@@ -84,7 +84,7 @@ Earlier release-audit outcomes and the current PostgreSQL implementation validat
 
 ## Deployment, monitoring, backup and recovery
 
-Follow [`DEPLOYMENT.md`](DEPLOYMENT.md) for environment separation, Render/Vercel setup, secret handling, HTTPS/domain steps, optional worker configuration, health checks, monitoring, managed database backups, restore drill and rollback. No provider resource, staging/production URL, backup or restore test is currently verified.
+Follow [`DEPLOYMENT.md`](DEPLOYMENT.md) for environment separation, Render/Vercel setup, secret handling, HTTPS/domain steps, health checks, monitoring, managed database backups, restore drill and rollback. No provider resource, staging/production URL, backup or restore test is currently verified.
 
 ## Security and known limitations
 

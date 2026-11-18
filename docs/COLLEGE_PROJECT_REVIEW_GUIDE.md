@@ -36,9 +36,13 @@ Small dairy operations may track customer requests, daily routes, stock, and pay
 | Data access and migrations | SQLAlchemy, Psycopg 3, Flask-Migrate/Alembic |
 | Database target | PostgreSQL; Supabase is the planned managed provider |
 | Hosting target | Vercel frontend and Render API |
-| Optional scheduled work | Celery and Redis, disabled unless configured |
+| Delivery scheduling | Admin action and one-shot commands; no external scheduler service |
 
 The repository contains Vercel, Render, and PostgreSQL migration configuration. That configuration is not evidence that a hosted service or database has been deployed. As of this guide, staging URLs and a live deployment have not been verified.
+
+## Public college demonstration
+
+The landing page is public and customer self-registration creates only a `CUSTOMER` account. Admin and delivery accounts are not self-service. For a populated walkthrough, use the isolated reviewer database and the demo accounts below only after the owner has applied the migration, seeded that separate database, and verified login. Do not seed production or use these credentials for real users.
 
 ## Architecture
 
@@ -50,16 +54,12 @@ flowchart LR
     Auth[JWT and role / ownership checks]
     ORM[SQLAlchemy + Psycopg]
     DB[(PostgreSQL / Supabase target)]
-    Jobs[Optional Celery worker]
-    Redis[(Optional Redis)]
 
     Browser --> React
     React -->|HTTPS JSON requests| API
     API --> Auth
     API --> ORM
     ORM --> DB
-    API -. scheduled tasks when enabled .-> Jobs
-    Jobs -. broker .-> Redis
 ```
 
 The frontend only receives public browser configuration such as the API base URL. Database credentials and signing secrets remain on the backend. The backend applies authorization on every protected API route; frontend route guards are only a navigation aid.
@@ -113,7 +113,7 @@ These controls still require runtime security and PostgreSQL integration tests b
 
 ### Seeded demo accounts
 
-The repository's optional seed script creates fictional demo records and the shared demo credentials listed in the repository [README](../README.md#fake-demo-logins). Use these credentials only on a disposable local or isolated review environment after its schema has been migrated. `backend/seed.py` now requires `ALLOW_DEMO_SEED=true`, refuses `APP_ENV=production`, and does not create tables. Do not use shared demo credentials for any real or production account.
+The optional seed script creates synthetic records and shared demo credentials listed in the repository [README](../README.md#college-review-site-and-demo-accounts). They work only after the owner has seeded the separate review database and configured the frontend's review API. `backend/seed.py` requires explicit opt-in, refuses production, and does not create tables. The accounts are editable by reviewers; do not use them on a real-user database.
 
 ### 5–10 minute walkthrough
 
@@ -143,7 +143,7 @@ The intended architecture is Vercel for the static React frontend, Render for th
 
 ## Known limitations to state during review
 
-- The Codex environment has a Node.js runtime but no npm executable or frontend dependencies, so the production frontend build is not verified.
+- The user reports `npm.cmd ci` completed under Node 26/npm 11; the install output reported 17 vulnerabilities, while a follow-up audit in the Codex shell reported 0. Reconcile that difference and run `npm.cmd run build` in normal PowerShell; the Codex build attempt was blocked by esbuild `spawn EPERM`.
 - Backend dependency setup is blocked by Windows temporary-directory write restrictions; the available interpreter is Python 3.13.14 while the repository documents Python 3.11 for local development.
 - PostgreSQL migration execution and PostgreSQL transaction/concurrency tests are not yet verified in this environment.
 - No staging or production service URL has been verified.

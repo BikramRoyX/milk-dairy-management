@@ -6,6 +6,12 @@ import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Button, FieldInput } from '../components/ui.jsx';
 
+const REVIEW_DEMO_ACCOUNTS = [
+  { label: 'Administrator · full synthetic workspace', email: 'admin@example.test', password: 'DemoAdmin!234' },
+  { label: 'Delivery executive · North route', email: 'executive1@example.test', password: 'DemoExec!1234' },
+  { label: 'Customer · orders and subscriptions', email: 'customer1@example.test', password: 'DemoCustomer!234' },
+];
+
 export default function LoginPage() {
   const { user, login } = useAuth();
   const [searchParams] = useSearchParams();
@@ -13,7 +19,8 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const { register, handleSubmit, formState: { errors } } = useForm();
+  const { register, handleSubmit, setValue, formState: { errors } } = useForm();
+  const reviewDemoEnabled = import.meta.env.VITE_REVIEW_DEMO === 'true';
   if (user) return <Navigate to={homeFor(user.role)} replace />;
 
   const submit = async (data) => {
@@ -49,6 +56,13 @@ export default function LoginPage() {
     <section className="auth-form-panel"><div className="auth-form-wrap">
       <div className="mobile-brand brand-lockup"><span className="brand-mark"><Milk size={22} /></span><span>Milkroute</span></div>
       <div className="eyebrow">MILKROUTE PORTAL</div><h2>{title}</h2><p className="muted">{mode === 'login' ? 'Sign in with the account provided by your dairy.' : mode === 'register' ? 'Create a customer account to place orders and manage delivery.' : 'We will send reset instructions when email delivery is configured.'}</p>
+      {mode === 'login' && reviewDemoEnabled && <section className="review-demo-panel" aria-labelledby="review-demo-title">
+        <div className="review-demo-heading"><div><span className="eyebrow">COLLEGE PROJECT REVIEW</span><h3 id="review-demo-title">Shared demo access</h3></div><span className="review-demo-badge">SYNTHETIC DATA</span></div>
+        <p>These accounts share a fictional sandbox. Changes are visible to other reviewers and may be reset. Do not enter real personal or payment information.</p>
+        <div className="review-demo-accounts">{REVIEW_DEMO_ACCOUNTS.map((account) => <button key={account.email} type="button" onClick={() => { setValue('email', account.email, { shouldValidate: true }); setValue('password', account.password); setError(''); setMessage('Demo credentials filled. Select Sign in to continue.'); }}>
+          <span><strong>{account.label}</strong><small>{account.email}</small></span><span className="review-demo-use">Use</span>
+        </button>)}</div>
+      </section>}
       <form onSubmit={handleSubmit(submit)} className="auth-form">
         {mode === 'register' && <>
           <FieldInput label="Full name" register={register('name', { required: 'Enter your name', maxLength: 100 })} error={errors.name?.message} autoComplete="name" />

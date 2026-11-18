@@ -27,6 +27,30 @@ def test_customer_registration_and_login(client):
     assert login.json.get('access_token')
 
 
+def test_public_registration_is_rate_limited(client, app):
+    app.config['REGISTER_MAX_ATTEMPTS'] = 5
+    for index in range(5):
+        response = client.post('/api/auth/register', json={
+            'name': f'Test Customer {index}',
+            'email': f'customer{index}@example.test',
+            'password': 'valid-demo-password',
+            'phone': '111',
+            'address': '1 Test Road',
+            'area': 'North',
+        })
+        assert response.status_code == 201
+    limited = client.post('/api/auth/register', json={
+        'name': 'Too Many',
+        'email': 'too-many@example.test',
+        'password': 'valid-demo-password',
+        'phone': '111',
+        'address': '1 Test Road',
+        'area': 'North',
+    })
+    assert limited.status_code == 429
+    assert int(limited.headers['Retry-After']) > 0
+
+
 def test_product_catalogue_is_public(client, app):
     with app.app_context():
         db.session.add(Product(

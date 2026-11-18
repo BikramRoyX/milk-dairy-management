@@ -95,10 +95,33 @@ def test_remote_production_postgres_requires_tls():
         'SQLALCHEMY_DATABASE_URI': 'postgresql+psycopg://user:pass@db.example.invalid/milkroute?sslmode=disable',
         'JWT_SECRET_KEY': 'dairyflow-jwt-production-secret-0123456789',
         'QR_SECRET': 'dairyflow-qr-production-secret-9876543210',
-        'FRONTEND_ORIGIN': 'https://milkroute.example', 'CELERY_ENABLED': False,
+        'FRONTEND_ORIGIN': 'https://milkroute.example',
     }
     with pytest.raises(RuntimeError, match='require TLS'):
         validate_runtime_config(config)
+
+
+def test_staging_configuration_enforces_production_database_and_tls_rules():
+    config = {
+        'TESTING': False, 'APP_ENV': 'staging',
+        'SQLALCHEMY_DATABASE_URI': 'sqlite:///:memory:',
+        'JWT_SECRET_KEY': 'dairyflow-jwt-staging-secret-0123456789',
+        'QR_SECRET': 'dairyflow-qr-staging-secret-9876543210',
+        'FRONTEND_ORIGIN': 'https://review.example',
+    }
+    with pytest.raises(RuntimeError, match='Production DATABASE_URL must use PostgreSQL'):
+        validate_runtime_config(config)
+
+
+def test_staging_configuration_accepts_tls_postgres_and_exact_https_origin():
+    config = {
+        'TESTING': False, 'APP_ENV': 'staging',
+        'SQLALCHEMY_DATABASE_URI': 'postgresql+psycopg://user:pass@db.example.invalid/milkroute?sslmode=require',
+        'JWT_SECRET_KEY': 'dairyflow-jwt-staging-secret-0123456789',
+        'QR_SECRET': 'dairyflow-qr-staging-secret-9876543210',
+        'FRONTEND_ORIGIN': 'https://review.example',
+    }
+    validate_runtime_config(config)
 
 
 def test_config_adds_tls_and_bounded_pool_to_remote_postgres(monkeypatch):

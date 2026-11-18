@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import ipaddress
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -8,7 +9,8 @@ import bcrypt
 from flask import Blueprint, current_app, jsonify, request
 from flask_jwt_extended import (create_access_token, get_jwt, get_jwt_identity,
                                 jwt_required)
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
 
 from extensions import db
 from models import (CustomerAddress, DeliveryExec, LoginAttempt, PasswordResetToken,
@@ -52,8 +54,52 @@ def _issue_token(user):
     return token
 
 
+def _consume_public_limit(bucket_name, limit):
+    """Consume one bounded public-auth attempt without storing a plain IP/email."""
+    address = request.remote_addr or 'unknown'
+    if current_app.config.get('APP_ENV') == 'production':
+        # Render routes public requests through Cloudflare, which supplies this header.
+        # Never trust arbitrary X-Forwarded-For input from the caller.
+        forwarded_address = request.headers.get('CF-Connecting-IP', '').strip()
+        try:
+            address = str(ipaddress.ip_address(forwarded_address))
+        except ValueError:
+            pass
+    subject = f'{bucket_name}:{address}'
+    bucket_key = hashlib.sha256(subject.encode('utf-8')).hexdigest()
+    now = datetime.now(timezone.utc)
+    window = timedelta(seconds=current_app.config.get('LOGIN_WINDOW_SECONDS', 900))
+
+    # A transaction advisory lock makes first-use buckets safe under concurrency on PostgreSQL.
+    if db.engine.dialect.name == 'postgresql':
+        lock_id = int.from_bytes(bytes.fromhex(bucket_key[:16]), 'big', signed=True)
+        db.session.execute(text('SELECT pg_advisory_xact_lock(:lock_id)'), {'lock_id': lock_id})
+    bucket = db.session.scalar(select(LoginAttempt).where(
+        LoginAttempt.subject_hash == bucket_key).with_for_update())
+    if bucket and now - bucket.window_started_at < window and bucket.attempt_count >= limit:
+        retry_after = max(1, int((bucket.window_started_at + window - now).total_seconds()))
+        db.session.rollback()
+        response = jsonify(error='Too many requests. Try again later.')
+        response.headers['Retry-After'] = str(retry_after)
+        return response
+    if bucket is None:
+        bucket = LoginAttempt(subject_hash=bucket_key, window_started_at=now, attempt_count=0)
+        db.session.add(bucket)
+        db.session.flush()
+    elif now - bucket.window_started_at >= window:
+        bucket.window_started_at = now
+        bucket.attempt_count = 0
+    bucket.attempt_count += 1
+    db.session.commit()
+    return None
+
+
 @bp.post('/register')
 def register():
+    limited = _consume_public_limit(
+        'registration', current_app.config.get('REGISTER_MAX_ATTEMPTS', 5))
+    if limited:
+        return limited, 429
     data = request.get_json(silent=True) or {}
     fields = ('name', 'email', 'password', 'phone', 'address', 'area')
     if any(not isinstance(data.get(key), str) or not data[key].strip() for key in fields):
@@ -68,12 +114,16 @@ def register():
         return jsonify(error='Email already registered'), 409
     user = User(name=name, email=email, password_hash=hash_password(password), role='CUSTOMER',
                 phone=phone, address=address, area=area)
-    db.session.add(user)
-    db.session.flush()
-    db.session.add(CustomerAddress(user_id=user.user_id, label='Home', address=address,
-                                   area=area, phone=phone, is_default=True))
-    record_audit(user.user_id, 'auth.register', 'user', user.user_id)
-    db.session.commit()
+    try:
+        db.session.add(user)
+        db.session.flush()
+        db.session.add(CustomerAddress(user_id=user.user_id, label='Home', address=address,
+                                       area=area, phone=phone, is_default=True))
+        record_audit(user.user_id, 'auth.register', 'user', user.user_id)
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify(error='Email already registered'), 409
     return jsonify(message='Registered', user_id=user.user_id), 201
 
 
@@ -92,7 +142,7 @@ def login():
     bucket_key = _login_bucket(email)
     bucket = db.session.scalar(select(LoginAttempt).where(
         LoginAttempt.subject_hash == bucket_key).with_for_update())
-    window = timedelta(seconds=current_app.config['LOGIN_WINDOW_SECONDS'])
+    window = timedelta(seconds=current_app.config.get('LOGIN_WINDOW_SECONDS', 900))
     if bucket and now - bucket.window_started_at < window and bucket.attempt_count >= current_app.config['LOGIN_MAX_ATTEMPTS']:
         retry_after = max(1, int((bucket.window_started_at + window - now).total_seconds()))
         response = jsonify(error='Too many login attempts. Try again later.')
@@ -132,6 +182,10 @@ def logout():
 
 @bp.post('/password-reset/request')
 def request_password_reset():
+    limited = _consume_public_limit(
+        'password-reset', current_app.config.get('PASSWORD_RESET_MAX_ATTEMPTS', 5))
+    if limited:
+        return limited, 429
     data = request.get_json(silent=True) or {}
     email = str(data.get('email', '')).strip().lower()
     user = User.query.filter_by(email=email, is_active=True).first() if EMAIL_RE.fullmatch(email) else None

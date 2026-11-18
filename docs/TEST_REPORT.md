@@ -1,5 +1,42 @@
 # MilkRoute Test Report
 
+## Frontend audit and build follow-up — 2026-11-18
+
+| Check | Result | Evidence |
+|---|---|---|
+| User PowerShell frontend build | **PASS (user-reported)** | Vite 6.4.6 built 2,096 modules. Outputs included `WorkspacePage` 69.53 kB, main JS 174.27 kB, QR scanner 375.25 kB, and charts 578.10 kB. The charts chunk still exceeds Vite's 500 kB warning threshold. |
+| Full npm audit | **FAIL — 11 high** | Reproduced with `npm.cmd audit --offline=false --cache .npm-cache`. The findings trace to Picomatch through Vite 6.4.6 and Tailwind CSS 3.4.17 build tooling. npm proposes Vite 6.2.7 and Tailwind 4.3.5; these changes were not forced because they downgrade Vite outside the declared range and upgrade Tailwind across a major version. |
+| Picomatch advisory status | **UNRESOLVED upstream** | GitHub Advisory GHSA-fc5q-39xc-vjpf lists affected Picomatch versions through 4.0.7 and currently lists no patched version. See [GitHub Advisory](https://github.com/advisories/GHSA-fc5q-39xc-vjpf). |
+| Production dependency audit | **PASS — 0 reported** | After moving the build-only `@vitejs/plugin-react` package from `dependencies` to `devDependencies`, `npm.cmd audit --omit=dev --offline=false --cache .npm-cache --json` reported zero. The full development audit remains high. |
+| Lockfile install | **PARTIAL / environment issue** | `npm ci` failed twice with Windows `ENOTEMPTY` while replacing existing `node_modules` folders. `npm install --include=dev --ignore-scripts --offline=false --cache .npm-cache` later completed and restored 199 packages; this is not equivalent to a successful clean `npm ci`. |
+| Build after package classification change | **BLOCKED in Codex shell** | `npm run build` failed loading Vite config because esbuild child-process spawn returned `EPERM`. The earlier successful build was run in the user's normal PowerShell before the build-plugin dependency classification changed. |
+| npm audit cache behavior | **NOTE** | This environment has npm `offline=true` by default; an audit without `--offline=false` returned 0 because it lacked current advisory data. The reported audit result above was obtained with online audit explicitly enabled. |
+
+The production-only audit is clear, but a high-severity development-toolchain advisory remains. Treat the overall dependency audit as a release blocker until the packages are patched or the toolchain is replaced and the full audit and build pass.
+
+## Reviewer demo-access changes — 2026-11-18
+
+| Check | Result | Evidence |
+|---|---|---|
+| Demo/auth/backend Python syntax | **PASS (syntax only)** | `python -m py_compile` passed for `backend/seed.py`, `backend/app.py`, `backend/config.py`, `backend/routes/auth.py`, `backend/tests/test_demo_seed.py`, and `backend/tests/test_api.py`. No imports or DB writes were exercised. |
+| Demo-seed and registration tests | **BLOCKED — 0 tests collected** | `python -m pytest tests/test_demo_seed.py tests/test_api.py -q` from `backend` exits 4 before collection because `python-dotenv` is missing. |
+| Login-page JSX syntax | **PASS (static parse only)** | `@babel/parser` parsed `frontend/src/pages/LoginPage.jsx` with the JSX plugin. This does not verify rendering or form behavior. |
+| Frontend build after review panel changes | **BLOCKED in Codex shell** | From `frontend`, `npm.cmd run build` fails when esbuild spawns with `EPERM`. The prior user-reported build predates this review panel. |
+| Render demo blueprint and seed | **PREPARED, NOT DEPLOYED/RUN** | `render.demo.yaml` and the safer seeded demo workflow are present; no Render/Supabase instance has been created or modified. |
+| Public site / demo credentials | **NOT VERIFIED** | Owner supplied `https://milk-dairy-management-xi.vercel.app/`; no API health, CORS, login, or database-backed workflow was verified at that URL. |
+
+## Current checkout rerun — 2026-11-18
+
+| Check | Result | Evidence |
+|---|---|---|
+| Backend Python compilation | **PASS (syntax only)** | `python -m compileall -q backend` exited 0. It printed warnings while scanning existing pip scratch directories; no application syntax error was reported. |
+| Backend pytest | **BLOCKED — 0 tests collected** | `python -m pytest tests -q` from `backend` exits 4 because `python-dotenv` is missing while importing `app.py`. |
+| Public registration throttling | **IMPLEMENTED; TEST NOT RUN** | Added a five-attempt-per-IP default, `Retry-After`, hashed address buckets, Postgres transaction locking, and a registration limit test. Pytest cannot collect due the missing `python-dotenv` dependency. |
+| First-admin bootstrap | **SYNTAX PASS; DATABASE NOT RUN** | `backend/scripts/bootstrap_admin.py` compiles. It requires the migrated PostgreSQL service, production configuration, explicit interactive confirmation, and no existing admin. No account was created. |
+| Alembic history validator | **BLOCKED** | `python scripts/validate_migrations.py` from `backend` exits 1 because Alembic is not installed. |
+| Diff whitespace check | **PASS** | `git diff --check` exited 0; Git only reported LF-to-CRLF conversion notices. |
+| Git branch/state | **INSPECTED** | Branch is `copilot/functional-dairyflow-app`; HEAD is `45056c3`. Current work is uncommitted. |
+
 ## PostgreSQL Phase 2 validation addendum — 2026-11-18
 
 This addendum records the Phase 2 implementation checks. It supersedes none of the historical 2026-11-17 results below.
@@ -46,21 +83,23 @@ The landing page and review guide are present, but UI behavior, frontend build, 
 
 | Check | Result | Evidence |
 |---|---|---|
-| Git | **PASS** | Git 2.56.1 is available. Working branch is `copilot/functional-dairyflow-app`; repository HEAD is `e6b3841338bac9ba674cd9224b316f3bc980b3f2`. Existing edits remain uncommitted. |
-| Node.js | **PASS (runtime only)** | `node --version` reports `v24.22.3`. This executable is under the Codex bundled runtime's `dependencies/node/bin`; it is not a system Node.js installation and does not include npm. |
-| npm and frontend packages | **BLOCKED** | `npm`/`npm.cmd` are not found, and `frontend/node_modules` is absent. `npm ci` and `npm run build` both fail immediately because PowerShell cannot resolve `npm`. No software was installed. |
+| Git | **PASS** | Git 2.56.1 is available. Working branch is `copilot/functional-dairyflow-app`; the user-reported clean/pushed HEAD is `45056c3` (`phase-2: add PostgreSQL validation and review updates`). This report was edited after that clean-status check and is currently uncommitted. |
+| Node.js and npm | **PASS (user-installed)** | User PowerShell output reports Node `v26.13.1` and `npm.cmd` `11.20.0` from `C:\Users\QC1-Pc\Tools\nodejs`. Calling `npm` selects `npm.ps1`, which PowerShell blocks under the current execution policy; `npm.cmd` works without changing that policy. The repository documents Node 24 as its target, so CI should remain the compatibility check for that runtime. |
+| Frontend dependency installation | **PASS (user-reported)** | User PowerShell output: `npm.cmd ci` added 194 packages and audited 195; npm reported 17 vulnerabilities (1 moderate, 16 high) and a deprecated Recharts 2.x branch. No dependency upgrade was applied. |
+| npm audit | **CONFLICTING RESULTS** | A follow-up `npm.cmd audit` in the Codex shell returned 0 vulnerabilities (JSON summary also total 0). This conflicts with the user-reported 17 from `npm ci`; rerun `npm.cmd audit` in the same PowerShell environment and inspect before changing dependencies. |
 | Python | **PASS (runtime found)** | `python --version` reports Python 3.13.14. The repository's documented local target is Python 3.11; a matching Python 3.11 interpreter is not on PATH. |
 | Global `pip check` | **PASS, limited** | `python -m pip check` reports “No broken requirements found.” This checks the global interpreter only; the project requirements are not installed there. |
 | Backend pytest | **BLOCKED — 0 tests collected** | `python -m pytest -q` fails while importing `backend/tests/conftest.py` because `python-dotenv` is missing. |
 | Migration validator | **BLOCKED** | `python scripts/validate_migrations.py` fails because Alembic is not installed. |
 | Python compilation | **PASS (syntax only)** | `python -m py_compile` passed for the changed backend, seed, migration, validator, and PostgreSQL test modules. It does not import dependencies or exercise the database. |
 | PostgreSQL / Docker | **UNAVAILABLE** | `psql`, `postgres`, `initdb`, `pg_ctl`, Docker, and Podman are not found. `127.0.0.1:5432` does not accept connections. No remote database was contacted. |
-| Frontend browser checks | **NOT RUN** | No npm installation, dev server, browser E2E runner, or deployed review URL is available in this environment. |
+| Frontend production build | **BLOCKED IN CODEX SHELL** | `npm.cmd run build` reaches Vite but fails while esbuild starts its service process: `Error: spawn EPERM`. This environment restriction prevents the build check; it is not a successful build. Rerun from normal PowerShell using `npm.cmd run build`. |
+| Frontend browser checks | **NOT RUN** | No successful build/dev server, browser E2E runner, or deployed review URL is available in this environment. |
 | Frontend manifest/import check | **PASS (limited static check)** | Node parsed `package.json`, `package-lock.json`, and `vercel.json`, and checked relative imports in 8 JS/JSX files. This is not a JSX parse, React test, or Vite build. |
 | Public inventory response | **FIXED; REGRESSION TEST NOT EXECUTED** | Public product list/detail responses now omit exact `stock_qty` and `reorder_level`; admin responses retain them. Added assertions in `backend/tests/test_api.py`. Also corrected stale tests to the paginated catalog and bill-detail API shapes. Pytest remains blocked at `python-dotenv` import. |
 | Deployment configuration | **STATIC REVIEW ONLY** | `frontend/vercel.json` specifies `npm run build`, `dist`, and an SPA rewrite. `render.yaml` specifies the `backend` root, pip install, Gunicorn, and `/api/health/ready`. Provider credentials, database, service URLs, and deployment runs were not available or verified. |
 
-**Current release result: NOT READY.** Install a supported Node.js 24 Windows MSI (which provides npm), then run `npm ci` and `npm run build`. Resolve the Windows Python temporary-directory write restriction and install backend requirements in an isolated Python 3.11 environment. For PostgreSQL, use a local disposable PostgreSQL 16 instance or Docker only after it is installed and running; then run the Alembic upgrade/schema checks and PostgreSQL integration tests. Do not use production Supabase data for validation.
+**Current release result: NOT READY.** In the user's normal PowerShell, run `npm.cmd run build` from `frontend` and rerun `npm.cmd audit` to reconcile the vulnerability count. Resolve the Windows Python temporary-directory write restriction and install backend requirements in an isolated Python 3.11 environment. For PostgreSQL, use a local disposable PostgreSQL 16 instance or Docker only after it is installed and running; then run the Alembic upgrade/schema checks and PostgreSQL integration tests. Do not use production Supabase data for validation.
 
 **Review date:** 2026-11-17  
 **Overall result:** **Release verification incomplete**  
@@ -100,3 +139,18 @@ The three-role manual scenarios are described in `frontend/E2E_SCENARIOS.md`. Th
 4. Add and run browser-based E2E coverage for all three roles, including IDOR, token expiry, invalid inputs, duplicate submissions, and failure recovery.
 5. Validate the migration/recovery process and test desktop/mobile layouts and production bundle size.
 
+
+## Current clone validation — 2026-11-18 (latest run)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Python syntax, changed backend files | **PASS** | `python -m py_compile backend/app.py backend/config.py backend/tasks.py backend/routes/deliveries.py backend/tests/test_delivery_schedule_endpoint.py backend/tests/test_config.py` exited 0. |
+| Frontend source parse | **PASS (static only)** | Babel parsed `WorkspacePage.jsx`, `App.jsx`, `api.js`; PostCSS parsed `style.css`. |
+| Git whitespace check | **PASS** | `git diff --check` exited 0; Git reported line-ending conversion notices. |
+| Backend pytest | **BLOCKED — 0 tests collected** | `python -m pytest -q` fails importing `app.py`: `ModuleNotFoundError: No module named 'dotenv'`. |
+| Migration graph check | **BLOCKED** | `python scripts/validate_migrations.py` fails: `ModuleNotFoundError: No module named 'alembic'`. |
+| Vite production build | **BLOCKED in this Codex process** | `npm.cmd run build` fails loading Vite config because esbuild child process creation returns `spawn EPERM`. |
+| PostgreSQL integration / migrations | **NOT RUN** | No disposable PostgreSQL service is available to this environment. |
+| GitHub Actions / provider deployment | **NOT RUN** | Changes are uncommitted; no workflow run or provider URL was verified. |
+
+The current edits remove the MySQL CI service and runtime dependencies for Redis/Celery/Sentry, and add the admin delivery schedule endpoint/UI plus endpoint tests. These changes have not yet been exercised by pytest or a production build.

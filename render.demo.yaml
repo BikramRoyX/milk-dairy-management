@@ -1,0 +1,36 @@
+services:
+  - type: web
+    name: milkroute-review-demo-api
+    runtime: python
+    branch: copilot/functional-dairyflow-app
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 60 app:app
+    healthCheckPath: /api/health/ready
+    envVars:
+      - key: APP_ENV
+        value: staging
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: DATABASE_URL
+        sync: false
+      - key: DEMO_DATABASE_URL
+        sync: false
+      - key: ALLOW_DEMO_SEED
+        value: "false"
+      - key: DB_POOL_SIZE
+        value: "3"
+      - key: DB_MAX_OVERFLOW
+        value: "1"
+      - key: DB_POOL_TIMEOUT
+        value: "30"
+      - key: DB_POOL_RECYCLE
+        value: "1800"
+      - key: JWT_SECRET_KEY
+        sync: false
+      - key: QR_SECRET
+        sync: false
+      - key: FRONTEND_ORIGIN
+        sync: false
+      - key: EMAIL_NOTIFICATIONS_ENABLED
+        value: "false"
