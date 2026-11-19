@@ -1,31 +1,26 @@
-# MilkRoute Known Issues
+# Milkroute Known Issues
 
-Issues below are release-relevant findings from the 2026-11-17 review and Phase 8 audit. “High” items block production release. No issue is marked fixed based only on an authored test or source inspection.
+Status updated 2026-11-19. These issues remain release-relevant; no deployment or test success is inferred from source changes.
 
-| Severity | Issue | Impact | Required action |
-|---|---|---|---|
-| **High** | Last observed npm install audit reported 6 high and 1 moderate vulnerability; current audit details are unavailable | Potential vulnerable frontend dependency reaches production. | Run `npm audit` in a supported environment, identify advisories and transitive paths, upgrade/override safely, regenerate the lockfile, and record a clean or explicitly accepted risk review. |
-| **High** | Backend tests cannot import because `python-dotenv` is missing; pip dependency installation is blocked by file-write errors | Backend behavior, security tests, and new retry/concurrency tests remain unverified. | Provision a supported Python environment, install `backend/requirements.txt`, run pytest, and fix failures. |
-| **High** | Vite production build fails with esbuild `spawn EPERM`; `npm` is unavailable in the review shell | Frontend production output and asset size are unknown. | Run `npm ci` and `npm run build` on a supported runner; investigate the local process policy failure. |
-| **High** | PostgreSQL baseline and downgrade are not yet executed in a live disposable PostgreSQL instance | A fresh-database Alembic baseline now exists and rejects application tables, but local package installation and PostgreSQL server access were unavailable during implementation validation. | Run the full backend suite, Alembic upgrade/downgrade, schema comparison, and rollback/concurrency checks against disposable PostgreSQL before staging. |
-| **High** | Existing MySQL data conversion remains unimplemented | The PostgreSQL baseline is for an empty database. Legacy MySQL migration SQL is stale relative to current ORM tables and must not be applied as a conversion. | Inventory an authorized source database, test a backup restore, write an explicit data mapping/import tool, and reconcile table counts/financial/inventory totals before any cutover. |
-| **High** | No staging environment or three-role E2E evidence | No staging URL, provider credentials, database endpoint, browser E2E runner or successful workflow evidence was available. | Provision isolated staging with synthetic data, add/run browser scenarios for all roles, and capture real deployment/health evidence before production review. |
-| **High** | Production deployment, uptime monitoring, backup policy and restore drill are not verified | Deployment manifests and a provider-neutral restore procedure exist, but no cloud resources, provider backup settings, monitor alerts, or restore drill have been verified. | Configure staging and provider controls, run a restore drill, verify readiness/HTTPS/alerts, then submit evidence for production approval. |
-| **Medium** | Public password-reset request and confirm endpoints lack rate limiting (`backend/routes/auth.py:133,160`) | Email flooding and reset-token resource abuse are possible. | Apply per-account and per-IP throttles with `Retry-After`; test distributed attempts and lockout behavior. |
-| **Medium** | Password-reset request returns `503` for SMTP failure only when the address belongs to an active user | A mail outage can reveal whether an account exists. | Return the same public response for known/unknown accounts while recording an internal delivery failure metric. |
-| **Medium** | Staff `vehicle_number` is unbounded/untyped on create | Invalid optional data can cause a database error or inconsistent truncation; the update route has stronger checks. | Validate optional `vehicle_number` as a string no longer than 20 characters before creating the staff record. |
-| **Medium** | JWT is stored in `sessionStorage`; no CSP/security-header policy was found | A same-origin script injection could steal the bearer token. | Define a CSP and other security headers at the hosting layer; evaluate a short-lived in-memory token or a carefully designed HttpOnly-cookie/BFF model before production. |
-| **Medium** | No browser-based automated E2E suite; only `frontend/E2E_SCENARIOS.md` manual procedures exist | Role workflows, responsive layouts, and browser authorization paths have not been exercised end-to-end. | Add a supported Playwright/Cypress runner and automate all role scenarios; execute them against a disposable seeded test environment. |
-| **Medium** | Frontend has no unit/component test command | UI validation/error/empty states and interactions can regress without automated detection. | Add a frontend test runner and focused component tests; add the command to CI. |
-| **Medium** | Multiple large read/report endpoints use unbounded `.all()`; several serializers lazily load relationships | Large installations can cause slow responses, excess SQL queries, and high memory use (notably report exports, billing, delivery, staff, supplier, subscription, and product-all routes). | Profile representative data, add eager loading and pagination/date bounds, and measure query counts/response time. |
-| **Medium** | Legacy MySQL schema validator still omits non-unique indexes and check constraints | The new PostgreSQL schema validator checks these objects; the old MySQL validator remains limited. | Keep MySQL as legacy-only, or extend its catalog comparison if MySQL remains a supported release target. |
-| **Medium** | `backend/routes/operations.py` is an unregistered legacy blueprint with weaker role checks and stale model fields | It is not reachable through the current route registration, but registering it later could expose unaudited endpoints and they may fail against current models. | Remove the dead module or rewrite it against current models and enforce explicit role/ownership rules before any registration. |
-| **Medium** | PostgreSQL invoice-generation contention is not covered by a dedicated concurrency test | The new PostgreSQL integration tests cover inventory row-lock contention and invoice uniqueness, but not simultaneous monthly invoice generation. | Add independent-session invoice-generation contention coverage and assert exactly one bill and complete bill lines. |
-| **Low** | Several admin actions use native `window.prompt`/`window.confirm` | Keyboard/accessibility and mobile UX are inconsistent; input validation is less discoverable. | Replace with accessible app dialogs/forms after release-critical verification is complete. |
+| Severity | Issue | Required action |
+|---|---|---|
+| **High** | Backend tests pass on SQLite, but MySQL integration and concurrency tests remain skipped. | Configure a disposable local MySQL 8 database ending in `_test`; run the MySQL suite and migration checks before staging. |
+| **High** | MySQL migration and transaction behavior have not run against MySQL 8 or TiDB. | Run the MySQL CI job and validate migration, constraints, rollback, concurrency, and data types against a disposable database. |
+| **High** | The existing Alembic root revision was converted from PostgreSQL to MySQL in source. It only supports a new empty schema. | Never point it at an existing database. Existing PostgreSQL/MySQL data needs a backed-up, rehearsed export/import plan. |
+| **High** | TiDB Cloud Starter is MySQL-protocol-compatible, but not the MySQL 8 product specified by the synopsis. | Confirm with the academic supervisor that TiDB is acceptable, or use a real MySQL 8 instance for review. |
+| **High** | Render and TiDB are not connected; no service URLs, database credentials, or CA certificate are configured here. | Add secrets privately in Render, run the migration on an empty review database, then verify readiness and the three role workflows. |
+| **High** | The current npm audit result is not known for the Chart.js lockfile. A previous user-reported audit found 17 vulnerabilities, and this environment cannot reach the npm registry. | Run `npm.cmd ci`, `npm.cmd audit --offline=false`, and `npm.cmd run build` in a network-enabled environment/CI. Do not claim a clean audit until verified. |
+| **High** | Celery recurring tasks and SMTP notifications are code/configuration only. | Configure Redis and a single Celery worker/beat process; configure SMTP and verify delivery. They are disabled by default. |
+| **High** | No staging deployment, browser-based end-to-end run, backup/restore drill, or production health check is verified. | Deploy and test isolated staging first; record actual URLs, health responses, and restore evidence. |
+| **Medium** | Registration does not verify email ownership. | Add an expiring verification flow if public accounts will be used beyond a supervised review. |
+| **Medium** | Password reset email failure can distinguish a known account from an unknown one when SMTP is enabled. | Normalize the public response while retaining internal delivery diagnostics. |
+| **Medium** | JWT is stored in `sessionStorage`; no content security policy was verified. | Review browser token exposure and configure suitable security headers before real-user production use. |
+| **Medium** | No browser-based E2E suite or frontend unit-test command is present. | Add and run UI tests for ADMIN, CUSTOMER, and DELIVERY workflows and responsive layouts. |
+| **Medium** | Some large report/list endpoints may load unbounded rows or lazy relationships. | Profile realistic data, add pagination/eager loading, and verify query counts before scaling. |
+| **Low** | Several admin actions use native `window.prompt`/`window.confirm`. | Replace with accessible in-app dialogs when UI polishing resumes. |
 
-## Verified absent/in-scope notes
+## Scope notes
 
-- No user upload endpoint was found; upload validation and file authorization are therefore not applicable to current routes. Generated QR/PDF responses are in-memory and access-controlled.
-- The payment endpoint records a manual transaction only. No payment gateway is configured or claimed.
-- Repository history/branch cannot be checked in this extracted workspace because `.git` is absent.
-
+- No user upload endpoint is present; upload validation is currently out of scope.
+- Payment records represent manually received payments; no payment gateway is connected.
+- The initial migration is for a brand-new empty MySQL database only. It is not a PostgreSQL-to-MySQL converter.

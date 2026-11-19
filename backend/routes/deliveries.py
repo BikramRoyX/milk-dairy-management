@@ -1,7 +1,7 @@
 import hmac
 import io
 import json
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import qrcode
 from flask import Blueprint, jsonify, request, send_file
@@ -11,12 +11,28 @@ from sqlalchemy import select
 from extensions import db
 from models import Delivery, DeliveryExec, Subscription
 from services.audit import record_audit
-from services.delivery import business_today, make_qr_hash
+from services.delivery import business_today, generate_schedule, make_qr_hash
 from services.inventory import adjust_stock
 from services.notifications import notify_user
 from . import role_required
 
 bp = Blueprint('deliveries', __name__, url_prefix='/api/deliveries')
+
+
+@bp.post('/generate')
+@role_required('ADMIN')
+def generate():
+    data = request.get_json(silent=True) or {}
+    raw_date = data.get('date')
+    try:
+        scheduled = date.fromisoformat(raw_date) if raw_date else business_today() + timedelta(days=1)
+    except (TypeError, ValueError):
+        return jsonify(error='date must use YYYY-MM-DD format'), 400
+    today = business_today()
+    if scheduled < today or scheduled > today + timedelta(days=60):
+        return jsonify(error='Choose a date from today through the next 60 days'), 400
+    created = generate_schedule(scheduled)
+    return jsonify(message='Delivery schedule generated', date=scheduled.isoformat(), created=created)
 
 
 def current_exec():

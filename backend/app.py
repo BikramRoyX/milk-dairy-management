@@ -1,6 +1,7 @@
 import os
 import json
 import logging
+import ssl
 if os.getenv('APP_ENV', 'development').lower() != 'production':
     from dotenv import load_dotenv
     load_dotenv()
@@ -22,13 +23,13 @@ class JsonLogFormatter(logging.Formatter):
             item['exception'] = self.formatException(record.exc_info)
         return json.dumps(item, ensure_ascii=False)
 from config import Config, validate_runtime_config, validate_test_database_url
-from extensions import db, jwt, migrate
+from extensions import db, jwt
 
 
 def create_app(config_object=Config):
     app = Flask(__name__)
     app.config.from_object(config_object)
-    if app.config.get('APP_ENV') == 'production':
+    if app.config.get('APP_ENV') in ('staging', 'production'):
         handler = logging.StreamHandler()
         handler.setFormatter(JsonLogFormatter())
         app.logger.handlers.clear()
@@ -41,24 +42,28 @@ def create_app(config_object=Config):
         validate_test_database_url(app.config['SQLALCHEMY_DATABASE_URI'])
     validate_runtime_config(app.config)
     CORS(app, origins=[app.config['FRONTEND_ORIGIN']])
+    from sqlalchemy.engine import make_url
+    database_url = make_url(app.config['SQLALCHEMY_DATABASE_URI'])
+    if database_url.get_backend_name() == 'mysql':
+        engine_options = {
+            **app.config.get('SQLALCHEMY_ENGINE_OPTIONS', {}),
+            'pool_size': int(app.config.get('DB_POOL_SIZE', 5)),
+            'max_overflow': int(app.config.get('DB_MAX_OVERFLOW', 2)),
+            'pool_timeout': int(app.config.get('DB_POOL_TIMEOUT', 15)),
+            'pool_recycle': int(app.config.get('DB_POOL_RECYCLE', 300)),
+        }
+        ssl_enabled = app.config.get('DB_SSL_ENABLED', app.config.get('APP_ENV') in ('staging', 'production'))
+        if ssl_enabled:
+            ca_file = app.config.get('DB_SSL_CA')
+            engine_options['connect_args'] = {
+                'connect_timeout': 10,
+                'ssl': ssl.create_default_context(cafile=ca_file or None),
+            }
+        app.config['SQLALCHEMY_ENGINE_OPTIONS'] = engine_options
     db.init_app(app)
+    from extensions import migrate
+    migrate.init_app(app, db, compare_type=True)
     jwt.init_app(app)
-    migrate.init_app(app, db, directory=os.path.join(os.path.dirname(__file__), 'migrations'),
-                     compare_type=True, render_as_batch=False)
-
-    if app.config.get('SENTRY_DSN'):
-        try:
-            import sentry_sdk
-            from sentry_sdk.integrations.flask import FlaskIntegration
-        except ImportError as error:
-            raise RuntimeError('SENTRY_DSN is set but sentry-sdk is not installed') from error
-        sentry_sdk.init(
-            dsn=app.config['SENTRY_DSN'],
-            environment=app.config.get('SENTRY_ENVIRONMENT'),
-            integrations=[FlaskIntegration()],
-            send_default_pii=False,
-            traces_sample_rate=0.0,
-        )
 
     @jwt.token_in_blocklist_loader
     def token_is_revoked(_jwt_header, jwt_payload):
@@ -89,26 +94,14 @@ def create_app(config_object=Config):
 
         if app.config.get('CELERY_ENABLED'):
             try:
-                import redis
-                redis.from_url(app.config['REDIS_URL'], socket_connect_timeout=1,
-                               socket_timeout=1).ping()
+                from redis import Redis
+                Redis.from_url(app.config['REDIS_URL'], socket_connect_timeout=3,
+                               socket_timeout=3).ping()
                 checks['redis'] = 'ok'
             except Exception:
-                app.logger.exception('Readiness check failed: Redis')
-                checks['redis'] = 'unavailable'
-                return jsonify(status='unavailable', checks=checks), 503
-            try:
-                from tasks import celery
-                workers = celery.control.inspect(timeout=1).ping() or {}
-                checks['worker'] = 'ok' if workers else 'unavailable'
-                if not workers:
-                    return jsonify(status='unavailable', checks=checks), 503
-            except Exception:
-                app.logger.exception('Readiness check failed: worker')
-                checks['worker'] = 'unavailable'
-                return jsonify(status='unavailable', checks=checks), 503
-        else:
-            checks.update(redis='not_configured', worker='not_configured')
+                app.logger.exception('Readiness check failed: Redis broker')
+                return jsonify(status='unavailable', checks={**checks, 'redis': 'unavailable'}), 503
+
         return jsonify(status='ok', checks=checks)
 
     @app.errorhandler(ValueError)

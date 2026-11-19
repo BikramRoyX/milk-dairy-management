@@ -1,34 +1,50 @@
-from datetime import timedelta
-from celery import Celery
-from celery.schedules import crontab
-from app import app
+"""One-shot local maintenance commands and shared functions used by Celery jobs."""
+import argparse
+from datetime import date, timedelta
+
+from app import create_app
 from extensions import db
-from models import User,Product
-from services.delivery import business_today,expire_missed_deliveries,generate_schedule
+from models import User
 from routes.billing import generate_bill
-if not app.config.get('CELERY_ENABLED'):
-    raise RuntimeError('Background jobs are disabled; set CELERY_ENABLED=true and configure REDIS_URL to start a worker.')
-celery=Celery('dairy',broker=app.config['CELERY_BROKER_URL'])
-celery.conf.timezone='Asia/Kolkata'
-celery.conf.beat_schedule={'daily-schedule':{'task':'tasks.daily_schedule','schedule':crontab(hour=20,minute=0)},'monthly-bills':{'task':'tasks.monthly_bills','schedule':crontab(day_of_month=1,hour=2,minute=0)},'low-stock-check':{'task':'tasks.low_stock_check','schedule':crontab(hour=6,minute=0)}}
-@celery.task(name='tasks.daily_schedule')
-def daily_schedule():
+from services.delivery import business_today, expire_missed_deliveries, generate_schedule
+
+
+def run_schedule(day):
+    target_day = date.fromisoformat(day) if day else business_today() + timedelta(days=1)
+    app = create_app()
     with app.app_context():
-        day = business_today()
-        expire_missed_deliveries(day)
-        return generate_schedule(day + timedelta(days=1))
-@celery.task(name='tasks.monthly_bills')
-def monthly_bills():
+        expired = expire_missed_deliveries(target_day)
+        generated = generate_schedule(target_day)
+        return {"date": target_day.isoformat(), "expired": expired, "generated": generated}
+
+
+def run_billing(month, year):
+    app = create_app()
     with app.app_context():
-        previous=business_today().replace(day=1)-timedelta(days=1);count=0
-        for user in User.query.filter_by(role='CUSTOMER').all():
-            if generate_bill(user,previous.month,previous.year):count+=1
+        count = 0
+        for customer in User.query.filter_by(role="CUSTOMER", is_active=True).order_by(User.user_id):
+            count += bool(generate_bill(customer, month, year))
         db.session.commit()
         return count
-@celery.task(name='tasks.low_stock_check')
-def low_stock_check():
-    with app.app_context():
-        low=Product.query.filter(Product.is_active.is_(True),Product.stock_qty<=Product.reorder_level).all()
-        if low:notify_admins('Low stock: '+', '.join(p.name for p in low));db.session.commit()
-        return len(low)
-from services.inventory import notify_admins
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Run Milkroute one-shot schedule or billing jobs.")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    schedule_parser = subparsers.add_parser("schedule", help="Generate an idempotent daily delivery schedule.")
+    schedule_parser.add_argument("--date", help="Business date in YYYY-MM-DD form; defaults to tomorrow.")
+    billing_parser = subparsers.add_parser("billing", help="Generate idempotent monthly customer bills.")
+    billing_parser.add_argument("--month", type=int, required=True)
+    billing_parser.add_argument("--year", type=int, required=True)
+    args = parser.parse_args()
+
+    if args.command == "schedule":
+        print(run_schedule(args.date))
+        return
+    if not 1 <= args.month <= 12 or not 2000 <= args.year <= 9998:
+        parser.error("month must be 1–12 and year must be between 2000 and 9998")
+    print({"bills_created": run_billing(args.month, args.year)})
+
+
+if __name__ == "__main__":
+    main()

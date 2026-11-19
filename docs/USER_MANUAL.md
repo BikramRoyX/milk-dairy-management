@@ -39,7 +39,7 @@ Only deliver to the address displayed for the assigned order. Do not disclose cu
 - **Forbidden:** your role or ownership does not allow the requested record. Contact an administrator if your assignment is wrong.
 - **Conflict / already processed:** the order, payment, inventory action or QR was already processed or its state changed. Refresh before retrying.
 - **Expired QR:** request a current delivery QR through the customer/admin workflow.
-- **Service unavailable:** the API or a required database/worker may be down. Do not repeatedly submit payments or inventory actions; contact support.
+- **Service unavailable:** the API or database may be down. Do not repeatedly submit payments or inventory actions; contact support.
 
 ## Availability note
 

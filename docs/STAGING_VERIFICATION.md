@@ -1,26 +1,27 @@
 # Staging Verification Report
 
-**Status: NOT DEPLOYED — verification not run.**
+**Status: NOT DEPLOYED — no Render/TiDB/Vercel connection verified.**
+**Report date:** 2026-11-19
 
-No staging service, deployment URL, cloud credentials, Supabase PostgreSQL endpoint, or provider secret configuration was available in the checked-out workspace. No URL is assumed or invented, and no production system was contacted.
-
-## Checks
+The owner supplied `https://milk-dairy-management-xi.vercel.app/`, but this execution did not verify the site or its backend API. No production or staging database was contacted.
 
 | Check | Result | Evidence / blocker |
 |---|---|---|
-| Backend deployment | Not run | Render blueprint is prepared; service has not been created. |
-| Backend health | Not run | `/api/health/live` and `/api/health/ready` are implemented; no deployed URL. |
-| MySQL connectivity | Not run | No disposable staging MySQL credentials or endpoint. |
-| Redis / worker | Not run | Optional and disabled in the deployment template; no Redis service. |
-| Migrations | Not run | A fresh-database PostgreSQL Alembic baseline is now checked in. It has not been applied to a disposable PostgreSQL service; do not run it over an existing database. |
-| Frontend deployment | Not run | Vercel configuration is prepared; project/domain/API origin are not configured. |
-| Three-role end-to-end checks | Not run | Requires staging URL, isolated test accounts/data and browser test runner. |
-| HTTPS, custom domain, uptime, error alerts | Not run | Must be configured and verified in the selected provider/monitoring accounts. |
+| Git branch | Inspected | `copilot/functional-dairyflow-app`; local edits are pending a validated push. |
+| Render API deployment | Not run | No Render API URL or dashboard access was available. |
+| TiDB/MySQL connection | Not run | No private `DATABASE_URL` or TiDB CA certificate was present. |
+| MySQL migration | Static graph passed; DB migration not run | Revision `20261118_0001` is a guarded empty-schema baseline. It has not run against a disposable MySQL 8/TiDB resource. |
+| Backend tests | SQLite pass; MySQL not run | Using the user-created `.venv`: **81 passed, 4 skipped**. Skips are MySQL integration tests; no local MySQL/TiDB test database is configured. |
+| Frontend install/build | Blocked locally | `npm ci` failed writing to the Windows npm cache (`EPERM`); a workspace-cache retry did not complete and was interrupted. `node_modules` is currently absent. Vite also fails to spawn esbuild (`EPERM`). |
+| Git push | Blocked | `git add -A` cannot create `.git/index.lock` from this Codex process; direct remote access has no available GitHub credential. |
+| Celery/Redis automation | Not configured | `CELERY_ENABLED=false`; no Redis URL or worker was provided. |
+| SMTP email | Not configured | Email is disabled; no SMTP settings were supplied. |
+| Vercel/API end-to-end workflows | Not run | No confirmed API URL or reviewer staging environment. |
 
-## Existing local validation limits
+## Required before staging sign-off
 
-The prior phase recorded Python syntax checks, a backend pytest collection blocker (`python-dotenv` unavailable), a Vite `EPERM` build failure, and no staging deployment. Phase 2 adds a PostgreSQL baseline and CI job, but package installation is still blocked by Windows temporary-file access and no local PostgreSQL service/client is installed. These are local results, not staging results; migration and end-to-end checks remain unverified.
-
-## Required evidence before staging sign-off
-
-Record the actual provider deployment URL and deployment ID, verify `/api/health/ready` reports database availability (and Redis/worker if enabled), run the deployment smoke and three-role E2E scenarios against isolated staging records, validate invoice and delivery workflows, test rollback/recovery, and record screenshots/log IDs with secrets and personal data redacted. Staging must use dedicated credentials and a disposable database.
+1. Push the reviewed feature branch and require GitHub Actions MySQL 8 and frontend build jobs to pass.
+2. Add TiDB host, user, password, database and CA certificate to Render's private settings; use only a new empty review database.
+3. Apply revision `20261118_0001`, check `/api/health/ready`, seed only synthetic demo records, then verify all three roles.
+4. Configure a Redis broker/worker and SMTP provider only if enabling those workflows; test actual jobs and email.
+5. Record provider deployment URLs, deployment IDs, health results, and end-to-end test evidence. Do not substitute examples for live evidence.

@@ -1,5 +1,7 @@
 # MilkRoute Security Review
 
+> **Status note (2026-11-19):** PostgreSQL-specific findings below are historical and superseded by the current MySQL/TiDB-targeted findings in `KNOWN_ISSUES.md` and `TEST_REPORT.md`. The database rewrite has not passed runtime integration tests; release status remains **NO-GO** until CI and staging evidence is recorded.
+
 **Review date:** 2026-11-17  
 **Review type:** Static, release-focused source/configuration review  
 **Release decision:** **NO-GO — not production-ready**

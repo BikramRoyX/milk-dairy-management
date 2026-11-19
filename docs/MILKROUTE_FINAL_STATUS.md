@@ -1,62 +1,34 @@
-# Milkroute Current Project Status
+# Milkroute Final Status
 
-**Status:** NOT READY FOR VERIFIED LIVE COLLEGE REVIEW  
-**Review date:** 2026-11-18  
-**Working branch:** `copilot/functional-dairyflow-app`  
-**Repository HEAD:** `e6b3841338bac9ba674cd9224b316f3bc980b3f2`
+**Status: NOT RELEASE READY.** This document describes the current local source state; it does not claim a live Render/TiDB connection, a Vercel deployment, or successful end-to-end tests.
 
-This is a status report for the current checkout, not a claim that a deployment or database has been verified. Existing local edits are uncommitted.
+## Current implementation direction
 
-## Implemented in the current project
+- Application brand: Milkroute.
+- Official academic title: Milk Dairy Management and Home Delivery System.
+- Hosting target: Vercel frontend and Render Flask API.
+- Database target: MySQL 8 for synopsis alignment. TiDB Cloud Starter is a MySQL-protocol-compatible alternative for a review instance, but is not Oracle MySQL 8; confirm acceptability with the supervisor.
+- Reporting charts: Chart.js.
+- Recurring scheduling: Celery tasks are implemented but disabled until a Redis broker and worker/beat process are configured.
+- Email: SMTP integration is optional and disabled until a provider is configured.
 
-- React/Vite frontend and Flask REST API structure.
-- Customer registration/login, JWT session handling, role workspaces, and backend authorization code.
-- Customer, product, order, subscription, delivery/QR, inventory, billing/payment record, complaints, reports, notifications, and supplier routes/workspaces.
-- Public Milkroute landing page. It fetches the public catalog API and has loading, empty, and unavailable states.
-- Public product responses no longer expose exact stock/reorder quantities; admin product responses retain inventory details. Regression assertions were added, but they remain unexecuted because backend test collection is blocked.
-- Vercel SPA/build configuration and Render backend blueprint.
-- PostgreSQL configuration, Alembic baseline, schema validator, and PostgreSQL integration tests have been added locally; database execution has not been validated.
-- Demo seed script now requires explicit `ALLOW_DEMO_SEED=true`, rejects `APP_ENV=production`, expects an already migrated schema, and does not create tables.
-- College presentation procedure and viva material in [COLLEGE_PROJECT_REVIEW_GUIDE.md](COLLEGE_PROJECT_REVIEW_GUIDE.md).
+## Local evidence
 
-## Verification status
+- Current working copy: `C:\Users\QC1-Pc\milk-dairy-management`, branch `copilot/functional-dairyflow-app`.
+- Python syntax compilation passed for 48 backend files.
+- Backend SQLite test suite passes: **81 passed, 4 skipped**. Skips require a disposable MySQL 8 database, which is not configured.
+- Frontend build is blocked in this Codex shell by esbuild `spawn EPERM`.
+- No disposable MySQL/TiDB server was available; no migration was applied.
+- Direct Git operations cannot write `.git/index.lock`, and GitHub authentication is unavailable here. No commit or push occurred.
+- Render and TiDB are not connected; the provided Vercel URL was not verified by the available web tool.
 
-| Area | Status | Evidence |
-|---|---|---|
-| Python syntax | **PASS (limited)** | `py_compile` passed changed Python modules; this does not import dependencies or execute business logic. |
-| Diff whitespace | **PASS** | `git diff --check` exited 0. |
-| Backend tests | **BLOCKED** | Pytest collects zero tests because `python-dotenv` is absent. |
-| Backend requirements / migrations | **BLOCKED** | Windows denied pip wheel writes to temporary directories; Alembic is absent. |
-| PostgreSQL | **NOT VALIDATED** | No local PostgreSQL tools/server or Docker/Podman; localhost port 5432 is closed. No remote database was contacted. |
-| Frontend dependency install/build | **BLOCKED** | Node `v24.22.3` is available only as a Codex-bundled runtime; `npm` is not found and `frontend/node_modules` is absent. `npm ci` and `npm run build` fail at command lookup. |
-| Browser/UI workflows | **NOT RUN** | No frontend build/dev server, browser test runner, or verified staging URL is available. Responsive CSS and React routes are implemented but not browser-verified. |
-| Live deployment | **NOT DEPLOYED / NOT VERIFIED** | Vercel and Render configuration exists, but no provider project, credentials, deployment URL, or deployment result is confirmed. Supabase connectivity is not tested. |
+## Required before calling it live
 
-See [TEST_REPORT.md](TEST_REPORT.md) for exact command results and [KNOWN_ISSUES.md](KNOWN_ISSUES.md) for release gaps.
+1. Push `copilot/functional-dairyflow-app` from a normal authenticated Git client and review GitHub Actions results.
+2. Configure Render with private TiDB/MySQL URL, TLS CA, and independent signing secrets.
+3. Apply revision `20261118_0001` only to a new empty review database. It does not convert existing data.
+4. Verify `/api/health/ready`, then test admin, customer, and delivery roles against synthetic records.
+5. Configure and verify Redis/Celery and SMTP if those synopsis requirements are to be demonstrated.
+6. Verify the Vercel frontend against the real Render API, including browser workflows and error states.
 
-## Deployment configuration reviewed
-
-- `frontend/vercel.json`: `npm run build`, `dist`, and SPA route rewrite.
-- `render.yaml`: backend root directory, dependency install, Gunicorn start command, and `/api/health/ready` health check.
-- Environment examples keep database credentials and signing secrets server-side. A real API URL, exact production CORS origin, and Supabase URL still need to be configured in the provider dashboards.
-
-These files are configuration only. They do not prove that Vercel, Render, or Supabase services exist or are healthy.
-
-## Manual steps needed next
-
-1. Install the official Node.js 24 LTS Windows MSI, then close and reopen PowerShell. Verify `node --version` and `npm --version`. The official Node download page lists Windows MSI installers and the Node 24 LTS release: [nodejs.org/download](https://nodejs.org/en/download/).
-2. From the frontend directory, run:
-
-   ```powershell
-   npm ci
-   npm run build
-   ```
-
-3. Install/use Python 3.11 in an isolated environment and fix the Windows temporary-directory ACL issue so pip can extract wheels. Then install `backend/requirements.txt`, run `pip check`, pytest, and Alembic validation.
-4. Install PostgreSQL 16 locally with the official Windows installer ([PostgreSQL Windows downloads](https://www.postgresql.org/download/windows/)) or install Docker Desktop if appropriate for this machine. Do not run migration or seed commands against production. Provision a disposable database named `milkroute_test` and run the documented PostgreSQL migration/schema/integration checks.
-5. Browser-test registration, login, all role workspaces, landing navigation/catalog states, and the critical workflows against the disposable environment.
-6. Only after those checks pass, configure an isolated staging Supabase project, Render service, and Vercel project; verify health and E2E workflows before considering production.
-
-## Release decision
-
-**NOT READY FOR COLLEGE REVIEW through a verified live URL.** The landing page and review documentation are in place, but the frontend build, backend tests, PostgreSQL migrations/integration, browser workflows, and staging deployment remain unverified. No deployment URL or demo credential is represented as live evidence.
+See `TEST_REPORT.md`, `STAGING_VERIFICATION.md`, and `KNOWN_ISSUES.md` for exact evidence and remaining blockers.

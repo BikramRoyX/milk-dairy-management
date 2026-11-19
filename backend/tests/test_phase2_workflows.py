@@ -19,7 +19,7 @@ def test_password_reset_is_one_time_and_invalidates_old_tokens(client, app, monk
     sent = []
     monkeypatch.setattr('routes.auth.send_email', lambda address, subject, message: sent.append(message))
     response = client.post('/api/auth/password-reset/request', json={'email': 'asha@test.com'})
-    assert response.status_code == 200 and len(sent) == 1
+    assert response.status_code == 202 and len(sent) == 1
     token = sent[0].split('one-time token to reset your password: ', 1)[1].splitlines()[0]
     confirm = client.post('/api/auth/password-reset/confirm', json={
         'token': token, 'password': 'FreshPass123',

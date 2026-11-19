@@ -34,10 +34,10 @@ Base path: `/api`. JSON endpoints use `Content-Type: application/json`. Protecte
 
 | Method | Path | Access | Request / result |
 |---|---|---|---|
-| GET | `/products` | Public | Search `q`, filter `category`, paginate; active products. Returns public availability, not exact stock or reorder quantities. |
+| GET | `/products` | Public | Search `q`, filter `category`, paginate; active products. |
 | GET | `/products/categories` | Public | Available category names. |
-| GET | `/products/{product_id}` | Public | Active product details without exact stock or reorder quantities. |
-| GET | `/products/all` | ADMIN | Includes inactive products and exact inventory quantities. |
+| GET | `/products/{product_id}` | Public | Active product details. |
+| GET | `/products/all` | ADMIN | Includes inactive products. |
 | POST | `/products` | ADMIN | Creates `{name,price_per_unit,unit,category,stock_qty?,reorder_level?}`. Initial stock is ledgered. |
 | PUT | `/products/{product_id}` | ADMIN | Updates core product fields; use inventory endpoints for stock. |
 | PATCH | `/products/{product_id}` | ADMIN | Partial product update; supports `is_active`. |
@@ -56,7 +56,7 @@ Base path: `/api`. JSON endpoints use `Content-Type: application/json`. Protecte
 | PATCH | `/subscriptions/{sub_id}/cancel` | Owner / ADMIN | Cancels ACTIVE or PAUSED subscription. |
 | POST | `/subscriptions/{sub_id}/skip` | Owner | `{date,reason?}`; skips one scheduled date. |
 
-Daily recurring schedule generation and monthly billing are exposed through the Celery tasks documented in README; they are not public HTTP endpoints. Monthly plans clamp start dates to month end (for example, a start on the 31st is due on the last day in shorter months). The daily schedule task is retry-safe and closes older unconfirmed pending deliveries as `EXPIRED` with a missed-delivery reason and customer notification.
+Daily schedule generation is available to admins through `POST /deliveries/generate`, as a one-shot command (`python tasks.py schedule`), and as an optional Celery beat task. Monthly billing is run by an admin endpoint, one-shot command, or optional month-start Celery task. Recurring jobs are inactive until `CELERY_ENABLED=true`, a private `REDIS_URL`, and one worker/beat process are configured. Monthly plans clamp start dates to month end (for example, a start on the 31st is due on the last day in shorter months). Schedule generation is retry-safe and closes older unconfirmed pending deliveries as `EXPIRED` with a missed-delivery reason and customer notification.
 
 ## Deliveries
 
@@ -67,7 +67,7 @@ Daily recurring schedule generation and monthly billing are exposed through the 
 | GET | `/deliveries/mine` | CUSTOMER | Own delivery history. |
 | GET | `/deliveries/{delivery_id}/qr.png` | CUSTOMER owner | PNG containing signed, expiring QR payload for a pending delivery. |
 | POST | `/deliveries/verify` | DELIVERY, assigned executive only | `{delivery_id,hash}`; checks expiry/signature/replay, records UTC confirmation time and actor audit, notifies the customer, and deducts stock atomically. New QR signatures include customer, subscription, delivery, and scheduled date. |
-| POST | `/deliveries/{delivery_id}/fail` | Assigned DELIVERY | `{reason}`; records a delivery exception. |
+| POST | `/deliveries/{delivery_id}/fail` | Assigned DELIVERY | `{reason}`; records a delivery exception. |`r`n| POST | `/deliveries/generate` | ADMIN | Optional `{date:"YYYY-MM-DD"}` (defaults to tomorrow); generates an idempotent schedule for today through 60 days ahead. |
 | GET | `/deliveries/schedule` | ADMIN | Daily schedule; optional ISO `date`. |
 | PATCH | `/deliveries/{delivery_id}/assignment` | ADMIN | `{exec_id}`; executive area must match customer area. |
 

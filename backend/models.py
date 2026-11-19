@@ -34,7 +34,7 @@ def utc_now():
 
 
 def enum_values(constraint_name, *values):
-    """Use portable VARCHAR + CHECK semantics on PostgreSQL and MySQL alike."""
+    """Use portable VARCHAR + CHECK semantics across supported SQL databases."""
     return db.Enum(*values, name=constraint_name, native_enum=False, create_constraint=True)
 
 
