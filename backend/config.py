@@ -1,4 +1,5 @@
 import os
+import ssl
 
 from sqlalchemy.engine import make_url
 
@@ -25,6 +26,39 @@ def normalize_database_url(value, app_env="development"):
         if app_env in {"staging", "production"} and not _truthy(os.getenv("DB_SSL_ENABLED", "true")):
             raise RuntimeError("MySQL connections in staging and production must use TLS")
     return url.render_as_string(hide_password=False)
+
+
+def database_settings(database_url):
+    """Return a normalized SQLAlchemy URL and safe engine options for migrations.
+
+    Alembic can use MIGRATION_DATABASE_URL independently of the web app engine.
+    Keep its MySQL TLS and pool settings aligned with create_app().
+    """
+    app_env = os.getenv("APP_ENV", "development").lower()
+    normalized_url = normalize_database_url(database_url, app_env)
+    try:
+        url = make_url(normalized_url)
+    except (TypeError, ValueError) as error:
+        raise RuntimeError("Migration database URL is invalid") from error
+
+    options = {"pool_pre_ping": True}
+    if url.get_backend_name() == "mysql":
+        options.update(
+            pool_size=int(os.getenv("DB_POOL_SIZE", "5")),
+            max_overflow=int(os.getenv("DB_MAX_OVERFLOW", "2")),
+            pool_timeout=int(os.getenv("DB_POOL_TIMEOUT", "15")),
+            pool_recycle=int(os.getenv("DB_POOL_RECYCLE", "300")),
+        )
+        ssl_enabled = _truthy(os.getenv(
+            "DB_SSL_ENABLED", "true" if app_env in {"staging", "production"} else "false"
+        ))
+        if ssl_enabled:
+            ca_file = os.getenv("DB_SSL_CA")
+            options["connect_args"] = {
+                "connect_timeout": 10,
+                "ssl": ssl.create_default_context(cafile=ca_file or None),
+            }
+    return normalized_url, options
 
 
 def _truthy(value):
