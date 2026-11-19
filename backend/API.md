@@ -6,10 +6,10 @@ Base path: `/api`. JSON endpoints use `Content-Type: application/json`. Protecte
 
 | Method | Path | Access | Request / result |
 |---|---|---|---|
-| POST | `/auth/register` | Public, IP rate limited | `{name,email,password,phone,address,area}`; creates a customer and default address. Returns 429 with `Retry-After` after the configured attempt limit. |
+| POST | `/auth/register` | Public | `{name,email,password,phone,address,area}`; creates a customer and default address. |
 | POST | `/auth/login` | Public, rate limited | `{email,password}`; returns access token and user. |
 | POST | `/auth/logout` | Any signed-in role | Revokes current JWT; later use is rejected. |
-| POST | `/auth/password-reset/request` | Public, IP rate limited | `{email}`; generic response prevents account enumeration. Sends one-time token only when SMTP is configured. |
+| POST | `/auth/password-reset/request` | Public | `{email}`; generic response prevents account enumeration. Sends one-time token only when SMTP is configured. |
 | POST | `/auth/password-reset/confirm` | Public | `{token,password}`; consumes unexpired reset token and invalidates existing JWTs. |
 | POST | `/auth/staff` | ADMIN | Creates DELIVERY user and delivery-executive profile. Requires `{name,email,password,phone,address,area,assigned_area}`; optional `vehicle_number`. |
 | GET | `/auth/staff` | ADMIN | Lists delivery executives and active status. |
@@ -34,10 +34,10 @@ Base path: `/api`. JSON endpoints use `Content-Type: application/json`. Protecte
 
 | Method | Path | Access | Request / result |
 |---|---|---|---|
-| GET | `/products` | Public | Search `q`, filter `category`, paginate; active products. Returns public availability, not exact stock or reorder quantities. |
+| GET | `/products` | Public | Search `q`, filter `category`, paginate; active products. |
 | GET | `/products/categories` | Public | Available category names. |
-| GET | `/products/{product_id}` | Public | Active product details without exact stock or reorder quantities. |
-| GET | `/products/all` | ADMIN | Includes inactive products and exact inventory quantities. |
+| GET | `/products/{product_id}` | Public | Active product details. |
+| GET | `/products/all` | ADMIN | Includes inactive products. |
 | POST | `/products` | ADMIN | Creates `{name,price_per_unit,unit,category,stock_qty?,reorder_level?}`. Initial stock is ledgered. |
 | PUT | `/products/{product_id}` | ADMIN | Updates core product fields; use inventory endpoints for stock. |
 | PATCH | `/products/{product_id}` | ADMIN | Partial product update; supports `is_active`. |
@@ -56,7 +56,7 @@ Base path: `/api`. JSON endpoints use `Content-Type: application/json`. Protecte
 | PATCH | `/subscriptions/{sub_id}/cancel` | Owner / ADMIN | Cancels ACTIVE or PAUSED subscription. |
 | POST | `/subscriptions/{sub_id}/skip` | Owner | `{date,reason?}`; skips one scheduled date. |
 
-Admins generate deliveries through `POST /deliveries/generate` or the one-shot `python tasks.py schedule` command. Monthly billing is triggered through the admin API or `python tasks.py billing --month MM --year YYYY`. No background scheduler is configured. Monthly plans clamp start dates to month end (for example, a start on the 31st is due on the last day in shorter months). Schedule generation is retry-safe and closes older unconfirmed pending deliveries as `EXPIRED` with a missed-delivery reason and customer notification.
+Daily schedule generation is available to admins through `POST /deliveries/generate`, as a one-shot command (`python tasks.py schedule`), and as an optional Celery beat task. Monthly billing is run by an admin endpoint, one-shot command, or optional month-start Celery task. Recurring jobs are inactive until `CELERY_ENABLED=true`, a private `REDIS_URL`, and one worker/beat process are configured. Monthly plans clamp start dates to month end (for example, a start on the 31st is due on the last day in shorter months). Schedule generation is retry-safe and closes older unconfirmed pending deliveries as `EXPIRED` with a missed-delivery reason and customer notification.
 
 ## Deliveries
 
@@ -67,8 +67,7 @@ Admins generate deliveries through `POST /deliveries/generate` or the one-shot `
 | GET | `/deliveries/mine` | CUSTOMER | Own delivery history. |
 | GET | `/deliveries/{delivery_id}/qr.png` | CUSTOMER owner | PNG containing signed, expiring QR payload for a pending delivery. |
 | POST | `/deliveries/verify` | DELIVERY, assigned executive only | `{delivery_id,hash}`; checks expiry/signature/replay, records UTC confirmation time and actor audit, notifies the customer, and deducts stock atomically. New QR signatures include customer, subscription, delivery, and scheduled date. |
-| POST | `/deliveries/{delivery_id}/fail` | Assigned DELIVERY | `{reason}`; records a delivery exception. |
-| POST | `/deliveries/generate` | ADMIN | Optional `{date:"YYYY-MM-DD"}`; defaults to tomorrow and generates an idempotent schedule for a date from today through 60 days ahead. |
+| POST | `/deliveries/{delivery_id}/fail` | Assigned DELIVERY | `{reason}`; records a delivery exception. |`r`n| POST | `/deliveries/generate` | ADMIN | Optional `{date:"YYYY-MM-DD"}` (defaults to tomorrow); generates an idempotent schedule for today through 60 days ahead. |
 | GET | `/deliveries/schedule` | ADMIN | Daily schedule; optional ISO `date`. |
 | PATCH | `/deliveries/{delivery_id}/assignment` | ADMIN | `{exec_id}`; executive area must match customer area. |
 
@@ -131,4 +130,4 @@ Admins generate deliveries through `POST /deliveries/generate` or the one-shot `
 
 Invalid input returns 400; missing resources return 404; role/ownership failures return 403; conflicting state, stock, duplicate, or replay requests return 409; expired QR tokens return 410; unauthenticated requests are rejected by JWT middleware. Unexpected exceptions are logged server-side and return a generic 500 response.
 
-Tax and discounts are represented on orders and bills but currently remain zero because the approved synopsis does not specify rates or discount rules. Payments are manual transaction records only; they do not collect money and no payment gateway is connected. In-app notifications are written in the same database transaction as their business event. Optional email notifications are disabled by default; configure SMTP and set `EMAIL_NOTIFICATIONS_ENABLED=true` to enable best-effort email after the transaction commits. Admins generate delivery schedules from the dashboard or one-shot command; no automatic worker/scheduler is configured.
+Tax and discounts are represented on orders and bills but currently remain zero because the approved synopsis does not specify rates or discount rules. Payments are manual transaction records only; they do not collect money and no payment gateway is connected. In-app notifications are written in the same database transaction as their business event. Optional email notifications are disabled by default; configure SMTP and set `EMAIL_NOTIFICATIONS_ENABLED=true` to enable best-effort email after the transaction commits. Background scheduling requires the configured Celery broker and worker/beat processes; the daily task also closes past pending deliveries as expired/missed.

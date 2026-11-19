@@ -22,6 +22,7 @@ class TestConfig:
     LOGIN_WINDOW_SECONDS=900
     REGISTER_MAX_ATTEMPTS=5
     PASSWORD_RESET_MAX_ATTEMPTS=5
+    PASSWORD_RESET_MINUTES=30
 @pytest.fixture
 def app():
     application=create_app(TestConfig)

@@ -1,4 +1,4 @@
-"""Compare the checked-in MySQL base schema with SQLAlchemy model metadata."""
+"""Compare a disposable local MySQL test schema with SQLAlchemy model metadata."""
 import os
 import sys
 from pathlib import Path
@@ -12,6 +12,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.schema import UniqueConstraint
 
 from extensions import db
+from config import validate_test_database_url
 import models  # noqa: F401 - registers model tables in db.metadata
 
 
@@ -20,11 +21,9 @@ def main():
     if not database_url:
         raise SystemExit('TEST_DATABASE_URL is required; refusing to inspect another database.')
 
-    url = make_url(database_url)
-    if url.get_backend_name() not in ('mysql', 'mariadb'):
+    validate_test_database_url(database_url)
+    if make_url(database_url).get_backend_name() != 'mysql':
         raise SystemExit('TEST_DATABASE_URL must use MySQL; refusing to inspect a non-test database.')
-    if url.host not in ('localhost', '127.0.0.1', '::1') or url.database != 'dairy':
-        raise SystemExit('Only the disposable local MySQL database named dairy is allowed.')
 
     engine = create_engine(database_url, pool_pre_ping=True)
     try:

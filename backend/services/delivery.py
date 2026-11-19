@@ -21,8 +21,7 @@ def business_today():
 def make_qr_hash(delivery_id, sub_id, scheduled_date, nonce='', expires_at=None, customer_id=None):
     from flask import current_app
     if expires_at:
-        # Keep the historical signature representation stable across the move
-        # from UTC-naive MySQL DATETIME to PostgreSQL timestamptz.
+        # Keep QR signatures stable across MySQL's UTC-naive DATETIME storage.
         if expires_at.tzinfo is None:
             expires_at = expires_at.replace(tzinfo=timezone.utc)
         expires = expires_at.astimezone(timezone.utc).replace(tzinfo=None).isoformat()

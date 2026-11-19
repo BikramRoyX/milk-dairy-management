@@ -25,7 +25,7 @@ Sign in with an administrator account issued through the approved account provis
 
 - Keep `FRONTEND_ORIGIN` set to the exact HTTPS production frontend origin. Never use wildcard CORS.
 - Keep `DATABASE_URL` and JWT/QR secrets in provider-managed secrets. Rotate secrets through a planned session/token invalidation process.
-- Target production storage is Supabase PostgreSQL. Remote PostgreSQL requires TLS; SQLite and MySQL are rejected by production configuration.
+- Target storage follows the approved synopsis: MySQL 8. TiDB Cloud Starter is an optional MySQL-protocol-compatible review database, not Oracle MySQL 8. Hosted connections require TLS.
 - Do not apply legacy `backend/schema.sql` to a database. The first Alembic revision is only for a fresh empty schema; later changes require separate reviewed migrations and an approved backup/deployment procedure.
 - Generate delivery schedules through the admin delivery page. Schedule and invoice commands are also available as one-shot Render Shell commands; there is no background worker or automatic schedule.
 - Readiness is `GET /api/health/ready`; liveness is `GET /api/health/live`. Readiness checks the configured database.

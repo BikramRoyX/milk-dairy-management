@@ -1,9 +1,10 @@
-"""Interactively create the first administrator in a migrated PostgreSQL database.
+"""Interactively create the first administrator in a migrated MySQL database.
 
 Run only from an authenticated provider shell after staging migrations succeed.
 This is deliberately not an HTTP endpoint and never prints the password.
 """
 import getpass
+import hashlib
 import re
 
 from flask import current_app
@@ -22,8 +23,8 @@ EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
 def bootstrap_admin():
     if current_app.config.get('APP_ENV') != 'production':
         raise RuntimeError('Refusing bootstrap: APP_ENV must be production.')
-    if db.engine.dialect.name != 'postgresql':
-        raise RuntimeError('Refusing bootstrap: the target database must be PostgreSQL.')
+    if db.engine.dialect.name != 'mysql':
+        raise RuntimeError('Refusing bootstrap: the target database must be MySQL 8 or MySQL-compatible TiDB.')
 
     print('This creates the first Milkroute administrator in the currently configured database.')
     print('Confirm the service and database are the intended isolated staging environment.')
@@ -44,27 +45,40 @@ def bootstrap_admin():
             or password != password_again):
         raise ValueError('Invalid administrator details or passwords do not match.')
 
-    try:
-        # Serialize simultaneous operator invocations and recheck after acquiring the lock.
-        db.session.execute(text('SELECT pg_advisory_xact_lock(730194203)'))
-        if db.session.scalar(select(User.user_id).where(User.role == 'ADMIN').limit(1)):
-            db.session.rollback()
-            print('An administrator already exists; no data changed.')
-            return False
-        if db.session.scalar(select(User.user_id).where(User.email == email).limit(1)):
-            raise ValueError('That email is already registered. Choose another address.')
+    database_name = db.engine.url.database or 'milkroute'
+    lock_name = 'milkroute:first-admin:' + hashlib.sha256(database_name.encode()).hexdigest()[:16]
+    # MySQL/TiDB named locks are session-scoped and survive transaction commits.
+    # Keep this dedicated connection open while the application transaction runs.
+    with db.engine.connect() as lock_connection:
+        lock_acquired = lock_connection.execute(
+            text('SELECT GET_LOCK(:lock_name, :timeout)'),
+            {'lock_name': lock_name, 'timeout': 10},
+        ).scalar_one_or_none()
+        if lock_acquired != 1:
+            raise RuntimeError('Could not acquire the initial-admin lock; retry after checking the database.')
+        try:
+            if db.session.scalar(select(User.user_id).where(User.role == 'ADMIN').limit(1)):
+                db.session.rollback()
+                print('An administrator already exists; no data changed.')
+                return False
+            if db.session.scalar(select(User.user_id).where(User.email == email).limit(1)):
+                raise ValueError('That email is already registered. Choose another address.')
 
-        user = User(
-            name=name, email=email, password_hash=hash_password(password), role='ADMIN',
-            phone=phone, address=address, area=area,
-        )
-        db.session.add(user)
-        db.session.flush()
-        record_audit(user.user_id, 'auth.initial_admin_bootstrap', 'user', user.user_id)
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
-        raise
+            user = User(
+                name=name, email=email, password_hash=hash_password(password), role='ADMIN',
+                phone=phone, address=address, area=area,
+            )
+            db.session.add(user)
+            db.session.flush()
+            record_audit(user.user_id, 'auth.initial_admin_bootstrap', 'user', user.user_id)
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            raise
+        finally:
+            lock_connection.execute(
+                text('SELECT RELEASE_LOCK(:lock_name)'), {'lock_name': lock_name}
+            )
 
     print(f'Initial administrator created for {email}. Password was not displayed.')
     return True

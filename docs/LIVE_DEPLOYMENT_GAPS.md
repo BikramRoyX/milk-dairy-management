@@ -1,5 +1,7 @@
 # Milkroute Live Deployment Gaps
 
+> **Superseded status (2026-11-19):** This report reflects the earlier PostgreSQL/Supabase configuration. The active plan is MySQL 8 with optional TiDB for review; see `DEPLOYMENT.md`, `TEST_REPORT.md`, and `STAGING_VERIFICATION.md` for current state.
+
 **Status date:** 2026-11-18
 **Decision:** Not ready for real-user traffic.
 

@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from html import escape
 from io import BytesIO
@@ -60,10 +60,12 @@ def generate_bill(user, month, year):
     if existing:
         return None
     lines = []
+    delivery_month_start = date(year, month, 1)
+    delivery_month_end = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
     deliveries = Delivery.query.join(Subscription).filter(
         Subscription.user_id == user.user_id, Delivery.status == 'DELIVERED',
-        extract('month', Delivery.scheduled_date) == month,
-        extract('year', Delivery.scheduled_date) == year,
+        Delivery.scheduled_date >= delivery_month_start,
+        Delivery.scheduled_date < delivery_month_end,
     ).order_by(Delivery.scheduled_date, Delivery.delivery_id).all()
     for delivery in deliveries:
         subscription = delivery.subscription

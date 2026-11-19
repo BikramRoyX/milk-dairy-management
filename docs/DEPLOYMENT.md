@@ -1,93 +1,96 @@
-# MilkRoute Deployment Guide
+# Milkroute Deployment Guide
 
-This guide prepares the **Milk Dairy Management and Home Delivery System** for a Vercel frontend and a Render Flask API. It does not claim that any cloud resource exists. The deployment must go to staging first; production requires a separate explicit approval after staging verification.
+**Official academic title:** Milk Dairy Management and Home Delivery System
+**Application brand:** Milkroute
 
-## Current readiness and deployment blockers
+## Target architecture
 
-- Alembic/Flask-Migrate is configured under `backend/migrations/`. The first PostgreSQL baseline only applies to an empty database and refuses to run if application tables already exist. The MySQL `backend/schema.sql` and manual SQL patch are legacy artifacts; neither is a PostgreSQL upgrade path. Do not run the baseline on an existing database.
-- The Render blueprint intentionally has no `preDeployCommand` for migrations. Apply only reviewed, backward-compatible migrations through a separately approved deployment procedure after backup and staging validation.
-- A Supabase project, staging URL, domains, credentials, and provider alert configuration have not been selected/configured. See [STAGING_VERIFICATION.md](STAGING_VERIFICATION.md); staging E2E is not complete.
-- No external background-job service is configured. Administrators can generate delivery schedules from the dashboard and issue one-shot billing/schedule commands.
-- Invoices and QR images are generated on demand and returned from memory. The current code has no user upload workflow and does not depend on durable local file storage. If attachments are added later, use object storage with private access and signed download links; never rely on an ephemeral web-instance disk.
+- GitHub: source and CI.
+- Vercel: React/Vite frontend.
+- Render: Flask API.
+- MySQL 8: synopsis database engine and CI target. TiDB Cloud Starter can be used for an inexpensive review instance because it accepts MySQL protocol, but it is TiDB rather than MySQL 8 itself. Confirm acceptability with the evaluator.
+- Redis/Celery: optional scheduler and background worker; jobs remain inactive until a Redis broker and worker/beat process are provisioned.
+- SMTP: optional outbound email; no SMTP account is configured by this repository.
 
-## Configuration files
+## Verified state from this source copy
 
-- `backend/.env.development.example`: local development template.
-- `backend/.env.test.example`: test-only secrets and database template.
-- `backend/.env.production.example`: documentation template; do not copy into a deployment artifact or commit real values.
-- `frontend/.env.example`: local Vite API URL. In Vite, `VITE_*` values are embedded in public browser assets; put only a public HTTPS API URL there, never credentials or signing secrets.
-- `render.yaml`: Render Python web service blueprint. Add secret values in the Render dashboard, not YAML. Its `sync: false` variables are prompted/configured per environment.
-- `frontend/vercel.json`: Vite static output and SPA route rewrite.
+The current working copy is the Git checkout on `copilot/functional-dairyflow-app`. Source configuration is present, but no Render API or TiDB database has been connected from this workspace. The owner's Vercel URL could not be accessed by the available web verifier. Connection values, CA certificate, and service credentials must be configured privately in provider dashboards.
 
-## Staging deployment sequence
+## Create a review database
 
-1. Create a dedicated staging project/environment on each provider. Use a separate Supabase PostgreSQL project/database with TLS, a least-privilege app role and synthetic data only. Do not connect staging to production data.
-2. Apply and validate reviewed Alembic revisions on a disposable PostgreSQL instance first. The baseline is for a fresh schema only; any retained MySQL data needs a separate inventory, backup, conversion and row-level reconciliation plan.
-3. Create a Render Blueprint from `render.yaml`. Configure `DATABASE_URL` using the actual Supabase connection string and URL-encode reserved password characters. For a persistent Render backend, prefer direct Supabase connectivity where the network supports it; otherwise use Supabase session pooling. Require TLS (`sslmode=require` or stronger). The app keeps prepared statements disabled for pool compatibility and uses bounded SQLAlchemy pools. Configure distinct, randomly generated `JWT_SECRET_KEY` and `QR_SECRET` values (at least 32 characters), and set `FRONTEND_ORIGIN` to the exact HTTPS staging frontend origin.
-4. The app rejects production SQLite, weak/reused secrets, wildcard/local CORS and remote PostgreSQL URLs without TLS. `/api/health/live` checks process liveness; `/api/health/ready` checks PostgreSQL. The web service blueprint uses readiness as its health check.
-5. Create a Vercel project rooted at `frontend/`, build with `npm run build`, output `dist`, and define `VITE_API_URL` as the exact staging API base URL ending in `/api`. Vite variables are public. Add that Vercel origin to the backend CORS allowlist via `FRONTEND_ORIGIN`.
-6. Configure provider-managed HTTPS and attach custom domains only after DNS ownership verification. Update the frontend environment variable and backend CORS origin to the final HTTPS origins, redeploy, then test certificate validity and browser API calls. Do not use HTTP origins outside local development.
-7. Deploy staging and record actual URLs and deployment IDs in [STAGING_VERIFICATION.md](STAGING_VERIFICATION.md). Run health/readiness checks, migrations on the disposable DB, and end-to-end cases for admin, customer and delivery executive. Verify role boundaries, recurring delivery idempotency, QR expiry/replay, invoice totals/payment records, rollback behavior and Asia/Kolkata scheduling. Do not create production accounts/data as test fixtures.
-8. Only after staging passes, produce a reviewed production deployment plan and request explicit approval before applying it.
+1. Create a new TiDB Cloud Starter resource in **MySQL-compatible** mode, or use an isolated MySQL 8 instance. Never use production data for demo accounts or tests.
+2. In TiDB, open **Connect** and copy the assigned host, port, username and database. Use port `4000` and include any account prefix exactly as shown by TiDB.
+3. Use this SQLAlchemy URL shape in Render's private environment settings:
 
-## College demonstration with real visitors
+   `mysql+pymysql://USER:URL_ENCODED_PASSWORD@HOST:4000/DATABASE_NAME`
 
-The public site supports customer self-registration: `/api/auth/register` only creates `CUSTOMER` accounts. Administrator and delivery accounts remain controlled by an administrator; there is no public staff/admin registration route. Product pages use the database-backed catalog, so a new empty database will show its real empty state until the owner creates products. The demo seed is fictional and disabled in production.
+   URL-encode special characters in the username/password as required by SQLAlchemy. Do not paste the full URL into chat or commit it.
+4. Enable TLS. Obtain the CA certificate from TiDB's connection instructions. Upload it to Render as a secret file and set `DB_SSL_CA` to the resulting absolute file path. Set `DB_SSL_ENABLED=true`.
+5. Set `DATABASE_URL` and `DEMO_DATABASE_URL` to the same URL only for the dedicated demo database. `ALLOW_DEMO_SEED` must remain false except during the explicitly planned initial seed.
+6. Do not create application tables manually. Apply the checked-in migration only to an empty review database after reviewing the target connection.
 
-Public registration is rate-limited to 20 attempts per IP per 15 minutes by default; password-reset requests are limited to five per IP per 15 minutes (`REGISTER_MAX_ATTEMPTS`, `PASSWORD_RESET_MAX_ATTEMPTS`, and `LOGIN_WINDOW_SECONDS`). On Render the app uses Cloudflare's `CF-Connecting-IP` value; locally it uses the socket address. Verify that header on the deployed service and consider shared campus/mobile NAT behavior when setting limits. [Render client IP guidance](https://render.com/articles/how-render-handles-ddos-attacks)
+The TiDB connection details are private. Keep them in Render's environment/secrets, not Vercel, GitHub Actions logs, or source files.
 
-After the PostgreSQL baseline has passed on a disposable database and has been reviewed for the new empty staging database:
+## Render API
 
-1. Create a separate Supabase staging project. In **Connect**, copy the connection string for the connection mode selected for Render. The direct URL is best for a persistent backend when the network supports IPv6; the shared **Session pooler** on port `5432` is the IPv4-compatible alternative. Use Supabase's exact host and username; do not construct the pooler host. URL-encode reserved characters in the password and require TLS. [Supabase connection options](https://supabase.com/docs/guides/database/connecting-to-postgres)
-2. Create a Render web service from this repository and the branch selected for staging. Use root directory `backend`, build command `pip install -r requirements.txt`, start command `gunicorn --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 60 app:app`, and health path `/api/health/ready`. The checked-in `render.yaml` contains these settings. Put the Supabase URL and unique JWT/QR signing secrets into Render's encrypted Environment settings, not GitHub or Vercel. [Render environment variables](https://render.com/docs/configure-environment-variables)
-3. Use only the fresh, empty staging database for the reviewed Alembic baseline. Do not point the baseline at a database with existing tables or customer data. Migration checks are not yet complete in the current development environment; no migration has been run on Supabase.
-4. In the authenticated Render Shell for staging, after the database is migrated and `APP_ENV=production` and the strong secrets are set, run `python scripts/bootstrap_admin.py` from the service root. The script asks for explicit confirmation, creates only the first administrator, refuses non-PostgreSQL databases or an existing administrator, serializes concurrent invocations, and never displays the password. Do not run the demo seed in production or on a real-user database.
-5. Sign in as that administrator and add the actual products, prices and opening inventory. Create delivery staff only for people who have agreed to use the system. Share the public site URL; customers can then register as customers. No sample product/customer records are inserted automatically.
-6. In the GitHub-connected Vercel project's Settings, set Root Directory to `frontend`. Keep the repository's build command/output (`npm run build`, `dist`). Add `VITE_API_URL` to the **Preview** environment using the actual HTTPS staging Render API URL ending in `/api`; it is public browser configuration, not a secret. Set `VITE_API_URL` for Production only when the production API exists and production release is approved. Redeploy after changing Vercel variables. [Vercel environment variables](https://vercel.com/docs/environment-variables)
-7. Set Render's `FRONTEND_ORIGIN` to the exact deployed staging frontend origin (scheme and host only; no path). Do not use a wildcard. The API allows one configured origin, so choose a stable staging domain/alias for browser testing and update this value if that origin changes.
-8. Configure SMTP variables in Render if users need password-reset email. Without SMTP, password-reset requests do not deliver a reset token. The payment API records manually received payments; it does not collect online payments.
+Use `render.yaml` or `render.demo.yaml`, with `backend/` as the service root, `pip install -r requirements.txt` as the build command, and Gunicorn as the web start command. The Render blueprint does not run database migrations automatically.
 
-The bootstrap script and provider templates prepare the setup; they do not prove a successful connection. Record the actual service URLs and test `/api/health/live`, `/api/health/ready`, public registration/login, product listing, CORS, and administrator-created catalog before inviting general users. Keep the college demo/staging data separate from production records.
+Required environment settings:
 
-### Pre-populated reviewer sandbox
+- `APP_ENV=staging` for the isolated review service; use production only after approval.
+- `DATABASE_URL` using `mysql+pymysql`.
+- Independent random `JWT_SECRET_KEY` and `QR_SECRET` values, each at least 32 characters.
+- `FRONTEND_ORIGIN` set to the exact HTTPS Vercel origin.
+- `DB_SSL_ENABLED=true`; set `DB_SSL_CA` to the TiDB CA secret-file path.
+- Pool settings sized to the database plan's connection limit.
 
-For a guided review where the reviewer needs one-click access to all modules, use a **separate seeded demo environment**, not the real-user database. `render.demo.yaml` defines a staging API and keeps `ALLOW_DEMO_SEED=false` by default. Create a separate empty Supabase demo project, use it for both `DATABASE_URL` and `DEMO_DATABASE_URL`, validate/apply the PostgreSQL baseline only after disposable PostgreSQL testing, and run `python seed.py` from the backend service root with `ALLOW_DEMO_SEED=true`. The seed refuses production, checks that the explicit demo URL matches the application URL, and only accepts a hosted PostgreSQL database when `APP_ENV=staging`.
+Optional services:
 
-The dataset is synthetic and covers all roles and major review screens: customers/addresses, products, opening stock and receipts, active/paused/cancelled subscriptions, skipped/completed/pending/failed deliveries, orders, paid/partial/unpaid itemized bills, manually recorded payments, complaints, suppliers, in-app notifications, and audit rows. `frontend/.env.review.example` shows the public Vercel build settings. Set `VITE_REVIEW_DEMO=true` only for a frontend pointing at that isolated demo API; it reveals shared editable demo credentials in the login screen. Anyone with those credentials can change the synthetic records. Never enable that UI against a production database. The credentials and seeded PostgreSQL workflow are not verified live yet; follow [STAGING_VERIFICATION.md](STAGING_VERIFICATION.md) before sharing them broadly.
+- Email: configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM`, then set `EMAIL_NOTIFICATIONS_ENABLED=true`. Startup validation requires host and sender when email is enabled. Test delivery with a non-sensitive review account before sharing the site.
+- Scheduled work: configure `CELERY_ENABLED=true` and a private `REDIS_URL`, then run one scheduler/worker process from `backend/`:
 
-Render Blueprints support a checked-in YAML service definition and health check path; HTTP health checks can gate deployment traffic. Vercel configuration supports the static output directory and SPA rewrites. See [Render Blueprint reference](https://render.com/docs/blueprint-spec), [Render health checks](https://render.com/docs/health-checks), and [Vercel project configuration](https://vercel.com/docs/project-configuration/vercel-json).
+  `celery -A celery_app:celery worker --beat --loglevel=INFO --concurrency=1`
 
-## Secrets and environment separation
+  The daily task creates tomorrow's delivery schedule at 22:00 Asia/Kolkata. Monthly billing runs on the first day at 01:15 Asia/Kolkata for the prior month. Schedule/invoice uniqueness constraints make retries safe. Do not run multiple beat schedulers for the same environment. A web service alone does not execute these tasks. Confirm the worker is running and inspect its task logs before claiming automation is live.
 
-Use separate provider environments and independent secrets for development, tests, staging and production. Store production/staging values only in the provider's encrypted environment-variable manager. Rotate JWT/QR secrets with an explicit token invalidation/reverification plan. Restrict dashboard access and audit secret changes. Never put database credentials, SMTP passwords, JWT keys, or QR keys in frontend variables or source control.
+The backend readiness endpoint checks the MySQL database and, when Celery is enabled, the Redis broker. `/api/health/live` is process liveness only; `/api/health/ready` must return HTTP 200 before the frontend is pointed at the API.
 
-The target production configuration uses a PostgreSQL SQLAlchemy URL and a specific HTTPS frontend origin. Remote PostgreSQL URLs default to TLS-required mode and a 10-second connect timeout. The app uses a small configurable SQLAlchemy pool; size it according to Render worker/thread counts and the Supabase connection limit. Optional email requires an SMTP provider and credentials configured server-side; it is disabled by default and is not included in the selected hosting stack.
+## Migrations
 
-## Jobs, timezone and worker operations
+The initial revision `20261118_0001` is a **fresh, empty-database baseline**. It refuses to run if application tables already exist; it intentionally cannot downgrade because dropping the baseline could destroy data. Existing PostgreSQL databases or MySQL datasets are not converted by this revision.
 
-No external scheduler or worker is configured. Admins can generate delivery schedules through the dashboard. Use one-shot commands in Render Shell only when needed: `python tasks.py schedule --date YYYY-MM-DD` and `python tasks.py billing --month MM --year YYYY`. All schedule dates use the `Asia/Kolkata` business calendar and operations are idempotent. Automating these commands would require a separately configured Render Cron service; it is intentionally not provisioned here.
+For review only, after checking that `DATABASE_URL` points to the empty disposable database:
 
-## Persistent data, backups and restore
+~~~powershell
+cd backend
+$env:APP_ENV = "staging"
+# Set DATABASE_URL, JWT_SECRET_KEY, QR_SECRET and FRONTEND_ORIGIN privately first.
+flask --app app db upgrade
+python scripts/validate_mysql_schema.py
+flask --app app db check
+~~~
 
-Database durability belongs to the selected managed Supabase PostgreSQL project. Before go-live, verify the selected plan's backup and point-in-time recovery features; record actual retention, RPO/RTO, encryption, access owners, and billing tier in the operations runbook. No backup schedule or external backup storage is configured in this project; backup and restore remain release blockers. Never store backup files in the API container filesystem or commit them.
+Do not run these commands against a live customer database until a separate backup, migration and recovery plan has been reviewed and approved. Existing Supabase PostgreSQL data needs an explicit export/import project; changing the URL is not data migration.
 
-Restore procedure:
+## Vercel frontend
 
-1. Announce maintenance and stop writes for the affected environment.
-2. Select a provider snapshot or encrypted logical backup and restore it to a **new isolated database**, not over the source. Obtain the endpoint and credentials from the provider secret manager.
-3. Restore a PostgreSQL backup to a **new isolated database** with provider-supported restore tooling or `pg_restore`/`psql` as appropriate for the dump format. Obtain endpoint and credentials from the secret manager; do not put secrets in shell history. Validate the restore before changing any application connection.
-4. Validate schema/version, row counts, foreign-key consistency and representative customer/order/invoice/delivery records. Run application readiness and a read-only smoke test against the restored database.
-5. Record snapshot/export ID, timestamps, operators and measured recovery time. Repoint staging first. Production recovery requires an approved incident change, tested rollback path and DNS/secret update plan.
+Configure the existing project with root directory `frontend`, build command `npm run build`, and output `dist`. Set `VITE_API_URL` to the real Render API base ending in `/api`. Set `VITE_REVIEW_DEMO=true` only when pointing at the isolated seeded review service. All `VITE_*` variables are public browser values; never put database or service credentials there.
 
-No backup policy or restore has been executed yet because the database provider is not selected. Before release, run a restore drill and document observed RPO/RTO.
+## Safe demo data
 
-## Monitoring and operations
+For an isolated review database only:
 
-- Send application logs to provider log drains. Production Flask logs are JSON with timestamp, severity, logger and message; protect log access and retention. Do not log credentials, auth tokens, QR payloads or payment details.
-- Configure an external uptime monitor for `GET /api/health/ready`, with a reasonable alert threshold and incident contact; use `/api/health/live` only for process-level monitoring. Add SSL expiry alerts for custom domains.
-- Monitor PostgreSQL availability/connections/storage, HTTP 5xx/latency, Render deployment logs, and backup completion. Configure provider-native alerts where available.
-- Deployment automation may build and deploy staging from the approved branch. Keep production deployment manual with an approval gate; never make schema migration a blind automatic deploy step.
+1. Apply the initial migration.
+2. Set `ALLOW_DEMO_SEED=true` temporarily in the review service and run `python seed.py` from its backend root.
+3. Set it back to false. The seed script refuses production, requires `DATABASE_URL` and `DEMO_DATABASE_URL` to match, and refuses a non-empty schema.
+4. Enable reviewer login links in Vercel only for the review deployment.
 
-## Rollback
+The demo records are synthetic and shared/editable. Do not collect real personal, customer or payment data in the review environment.
 
-For an application-only failure, roll back to the last healthy immutable deployment and verify readiness and role workflows. Database changes must use an expand/contract migration compatible with both app versions; prefer a forward fix when data transformations make downgrade unsafe. Do not automatically drop columns/tables or restore a backup over a live production DB. Record the change, backup reference and recovery decision.
+## Backups and restore
+
+Before entering real data, confirm the chosen database plan's backup and retention guarantees. Make periodic encrypted `mysqldump` exports stored outside the database provider, and perform a restore drill into a separate disposable MySQL-compatible database. Verify migration revision, row counts, key foreign-key relationships, and representative order, delivery, invoice and payment records. Record the tested recovery point and recovery duration. No backup or restore drill has been performed from this checkout.
+
+## Release gates
+
+Before sharing a live review deployment, verify all three roles, access isolation, orders, subscriptions, schedule generation, QR expiration/replay behavior, billing, inventory rollback, complaints, email (if enabled), and scheduled-job execution (if enabled). Check browser network errors and `/api/health/ready` against the actual service URLs. No provider URL or successful deployment is claimed by this document.

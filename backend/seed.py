@@ -1,337 +1,344 @@
-"""Seed a clearly fictional reviewer dataset into an explicitly isolated demo DB only."""
+"""Seed fictional reviewer records into an explicitly isolated, pre-migrated database."""
 import os
-from datetime import datetime, timedelta, timezone
+import secrets
+import sys
+from datetime import date, datetime, timedelta
 from decimal import Decimal
-
+from dotenv import load_dotenv
 from sqlalchemy.engine import make_url
 
-from app import app
-from config import database_settings
+load_dotenv()
+
+
+from app import app, create_app
+from config import normalize_database_url
+
+
+def _verify_demo_target(target_app=None):
+    target_app = target_app or app
+    environment = str(target_app.config.get("APP_ENV", "development")).strip().lower()
+    if environment == "production":
+        raise RuntimeError("Demo seeding is disabled in production.")
+    if environment not in {"development", "staging"}:
+        raise RuntimeError("Demo seeding is allowed only for local development or staging.")
+    if os.getenv("ALLOW_DEMO_SEED", "").strip().lower() != "true":
+        raise RuntimeError("Set ALLOW_DEMO_SEED=true explicitly for an isolated demo database.")
+
+    configured_url = target_app.config.get("SQLALCHEMY_DATABASE_URI", "")
+    demo_url = os.getenv("DEMO_DATABASE_URL", "").strip()
+    if not configured_url or not demo_url:
+        raise RuntimeError("DATABASE_URL and DEMO_DATABASE_URL are required; no demo records were written.")
+    configured_url = normalize_database_url(configured_url, environment)
+    demo_url = normalize_database_url(demo_url, environment)
+    if configured_url != demo_url:
+        raise RuntimeError("DEMO_DATABASE_URL must exactly match DATABASE_URL; refusing another database.")
+
+    try:
+        url = make_url(demo_url)
+    except Exception as error:
+        raise RuntimeError("DATABASE_URL is invalid; refusing to seed.") from error
+    backend = url.get_backend_name()
+    if backend == "sqlite":
+        if environment == "staging" and ":memory:" in demo_url:
+            raise RuntimeError("Staging demo data requires a persistent isolated database.")
+    elif backend == "mysql":
+        if environment == "development" and url.host not in {"localhost", "127.0.0.1", "::1"}:
+            raise RuntimeError("Development seeding only permits a local MySQL database.")
+        if environment == "staging" and os.getenv("DB_SSL_ENABLED", "true").lower() != "true":
+            raise RuntimeError("Staging MySQL demo seeding requires DB_SSL_ENABLED=true.")
+    else:
+        raise RuntimeError("This version of the seed script supports SQLite or MySQL only.")
+
+
+def validate_seed_environment():
+    """Keep validation callable for scripts; imports themselves must be side-effect free."""
+    _verify_demo_target()
+
+
 from extensions import db
 from models import (
-    Bill, BillLineItem, Complaint, CustomerAddress, Delivery, DeliveryExec,
-    Notification, Order, OrderItem, PaymentTransaction, Product, StockReceipt,
-    Subscription, SubscriptionSkip, Supplier, SupplierPurchase,
+    AuditLog, Bill, BillLineItem, Complaint, CustomerAddress, Delivery, DeliveryExec,
+    Notification, Order, OrderItem, PaymentTransaction, Product, StockMovement,
+    StockReceipt, Subscription, SubscriptionSkip, Supplier, SupplierPurchase,
     SupplierPurchaseItem, User,
 )
 from routes.auth import hash_password
-from services.audit import record_audit
-from services.delivery import business_today, make_qr_hash, qr_expiry
-from services.inventory import add_stock, adjust_stock
+from services.delivery import make_qr_hash, qr_expiry
+from sqlalchemy import func, inspect, select
 
 
-DEMO_PASSWORDS = {
-    'admin@example.test': 'DemoAdmin!234',
-    'executive1@example.test': 'DemoExec!1234',
-    'executive2@example.test': 'DemoExec!2234',
-    'customer@example.test': 'DemoCustomer!234',
+PASSWORDS = {
+    "admin@example.test": "DemoAdmin!234",
+    "executive1@example.test": "DemoExec!1234",
+    "executive2@example.test": "DemoExec!2234",
+    **{f"customer{i}@example.test": "DemoCustomer!234" for i in range(1, 11)},
 }
+_seed_app = None
 
 
-def _verify_demo_target():
-    environment = app.config.get('APP_ENV', 'development').lower()
-    if environment == 'production':
-        raise RuntimeError('Demo seeding is disabled in production.')
-    if environment not in ('development', 'staging'):
-        raise RuntimeError('Demo seeding is allowed only in local development or staging.')
-    if os.getenv('ALLOW_DEMO_SEED', '').strip().lower() != 'true':
-        raise RuntimeError('Set ALLOW_DEMO_SEED=true explicitly for an isolated demo database.')
-
-    configured_url = app.config.get('SQLALCHEMY_DATABASE_URI', '')
-    explicit_demo_url = os.getenv('DEMO_DATABASE_URL', '').strip()
-    if not explicit_demo_url:
-        raise RuntimeError('DEMO_DATABASE_URL is required; no demo records were written.')
-    demo_url, _options = database_settings(explicit_demo_url)
-    if demo_url != configured_url:
-        raise RuntimeError('DEMO_DATABASE_URL must exactly match DATABASE_URL; refusing another database.')
-
-    parsed = make_url(demo_url)
-    if environment == 'staging' and parsed.get_backend_name() != 'postgresql':
-        raise RuntimeError('Hosted demo seeding requires an isolated PostgreSQL staging database.')
-    if environment == 'development' and parsed.get_backend_name() != 'sqlite':
-        if parsed.host not in ('localhost', '127.0.0.1', '::1'):
-            raise RuntimeError('Local demo seeding only permits SQLite or a local database.')
-
-
-def _add_delivery(subscription, executive, day, status, now):
-    pending = status == 'PENDING'
-    nonce = 'review-' + str(subscription.sub_id) + '-' + day.isoformat() if pending else None
-    expires_at = qr_expiry(day) if pending else None
-    delivery = Delivery(
-        sub_id=subscription.sub_id,
-        exec_id=executive.exec_id,
-        scheduled_date=day,
-        status=status,
-        qr_nonce=nonce,
-        qr_expires_at=expires_at,
-        exception_reason='Demo exception: customer unavailable' if status == 'FAILED' else None,
-        confirmed_at=(now - timedelta(hours=1)) if status == 'DELIVERED' else None,
-    )
-    db.session.add(delivery)
-    db.session.flush()
-    if pending:
-        delivery.qr_hash = make_qr_hash(
-            delivery.delivery_id, subscription.sub_id, day, nonce, expires_at,
-            subscription.user_id,
-        )
-    elif status == 'DELIVERED':
-        product = db.session.get(Product, subscription.product_id)
-        adjust_stock(
-            product, Decimal(subscription.quantity), movement_type='DELIVERY',
-            actor_user_id=executive.user_id, reference_type='delivery',
-            reference_id=delivery.delivery_id, note='Synthetic reviewer demo delivery',
-            idempotency_key=f'review-delivery-{delivery.delivery_id}',
-        )
-    return delivery
+def ensure_schema_and_empty_database():
+    tables = set(inspect(db.engine).get_table_names())
+    expected = {table.name for table in db.metadata.sorted_tables}
+    missing = sorted(expected - tables)
+    if missing:
+        raise SystemExit("Schema is missing; apply backend/schema.sql first. This script never creates tables. Missing: " + ", ".join(missing))
+    if User.query.filter_by(email="admin@example.test").first():
+        print("Demo accounts already exist; no changes made.")
+        return False
+    occupied = [
+        table.name for table in db.metadata.sorted_tables
+        if db.session.execute(select(func.count()).select_from(table)).scalar_one()
+    ]
+    if occupied:
+        raise SystemExit("Refusing to seed a non-empty database. Use a dedicated empty demo database.")
+    return True
 
 
 def seed():
-    with app.app_context():
-        _verify_demo_target()
+    global _seed_app
+    _seed_app = create_app()
+    with _seed_app.app_context():
+        _verify_demo_target(_seed_app)
+        if not ensure_schema_and_empty_database():
+            return
+        today = date.today()
+        yesterday, tomorrow = today - timedelta(days=1), today + timedelta(days=1)
+        areas = ["North", "South"]
 
-        # Querying the table verifies migrations ran; seeding never creates schema.
-        db.session.execute(db.select(User.user_id).limit(1)).first()
-        db.session.rollback()
-        reserved_emails = [
-            'admin@example.test', 'executive1@example.test', 'executive2@example.test',
-            *(f'customer{index}@example.test' for index in range(1, 11)),
-        ]
-        existing = User.query.filter(User.email.in_(reserved_emails)).first()
-        if existing:
-            print('Reviewer fixture accounts already exist; no rows changed. Use a fresh demo database to reseed.')
-            return False
-
-        now = datetime.now(timezone.utc)
-        today = business_today()
         admin = User(
-            name='Review Demo Admin', email='admin@example.test',
-            password_hash=hash_password(DEMO_PASSWORDS['admin@example.test']), role='ADMIN',
-            phone='9000000000', address='Fictional Milkroute demo office', area='Central',
+            name="Demo Admin", email="admin@example.test",
+            password_hash=hash_password(PASSWORDS["admin@example.test"]), role="ADMIN",
+            phone="9000000000", address="Fictional Milkroute demo office", area="Central",
         )
         db.session.add(admin)
         db.session.flush()
-        record_audit(admin.user_id, 'demo.seed', 'dataset', 'review', {'synthetic': True})
 
         executives = []
-        for index, area in enumerate(('North', 'South'), 1):
+        for index, area in enumerate(areas, 1):
             user = User(
-                name=f'Review Demo Executive {index}',
-                email=f'executive{index}@example.test',
-                password_hash=hash_password(DEMO_PASSWORDS[f'executive{index}@example.test']),
-                role='DELIVERY', phone=f'900000000{index}',
-                address=f'Fictional {area} demo depot', area=area,
+                name=f"Demo Executive {index}", email=f"executive{index}@example.test",
+                password_hash=hash_password(PASSWORDS[f"executive{index}@example.test"]),
+                role="DELIVERY", phone=f"900000000{index}", address=f"Fictional {area} depot", area=area,
             )
             db.session.add(user)
             db.session.flush()
-            executive = DeliveryExec(
-                user_id=user.user_id, assigned_area=area,
-                vehicle_number=f'DEMO-{index:03d}',
-            )
+            executive = DeliveryExec(user_id=user.user_id, assigned_area=area, vehicle_number=f"DEMO-{index:03}")
             db.session.add(executive)
-            db.session.flush()
             executives.append(executive)
 
         customers, addresses = [], []
         for index in range(1, 11):
-            area = 'North' if index % 2 else 'South'
+            area = areas[(index - 1) % 2]
+            address_text = f"{index} Fictional Example Street, {area}"
             customer = User(
-                name=f'Review Demo Customer {index}',
-                email=f'customer{index}@example.test',
-                password_hash=hash_password(DEMO_PASSWORDS['customer@example.test']),
-                role='CUSTOMER', phone=f'911000{index:04}',
-                address=f'{index} Fictional Demo Street', area=area,
+                name=f"Demo Customer {index}", email=f"customer{index}@example.test",
+                password_hash=hash_password(PASSWORDS[f"customer{index}@example.test"]),
+                role="CUSTOMER", phone=f"911000{index:04}", address=address_text, area=area,
             )
             db.session.add(customer)
             db.session.flush()
             address = CustomerAddress(
-                user_id=customer.user_id, label='Demo home', address=customer.address,
+                user_id=customer.user_id, label="Home", address=address_text,
                 area=area, phone=customer.phone, is_default=True,
             )
             db.session.add(address)
-            db.session.flush()
             customers.append(customer)
             addresses.append(address)
 
-        catalog = [
-            ('Demo Cow Milk', Decimal('56.00'), 'litre', 'Milk'),
-            ('Demo Buffalo Milk', Decimal('68.00'), 'litre', 'Milk'),
-            ('Demo Curd', Decimal('45.00'), 'kg', 'Dairy'),
-            ('Demo Paneer', Decimal('360.00'), 'kg', 'Dairy'),
-            ('Demo Ghee', Decimal('600.00'), 'kg', 'Dairy'),
-            ('Demo Butter', Decimal('55.00'), 'packet', 'Dairy'),
-        ]
         products = []
-        for name, price, unit, category in catalog:
+        for name, price, unit, category, opening_stock in [
+            ("Cow Milk", "56.00", "litre", "Milk", "120.00"),
+            ("Buffalo Milk", "68.00", "litre", "Milk", "80.00"),
+            ("Curd", "45.00", "kg", "Dairy", "60.00"),
+            ("Paneer", "360.00", "kg", "Dairy", "35.00"),
+            ("Ghee", "600.00", "kg", "Dairy", "25.00"),
+            ("Butter", "55.00", "packet", "Dairy", "50.00"),
+        ]:
+            qty = Decimal(opening_stock)
             product = Product(
-                name=name, price_per_unit=price, unit=unit, category=category,
-                stock_qty=0, reorder_level=20,
+                name=name, price_per_unit=Decimal(price), unit=unit, category=category,
+                stock_qty=qty, reorder_level=Decimal("10.00"),
             )
             db.session.add(product)
             db.session.flush()
-            add_stock(
-                product, Decimal('1000'), movement_type='ADJUSTMENT',
-                actor_user_id=admin.user_id, reference_type='demo-opening-stock',
-                note='Synthetic reviewer demo opening balance',
-                idempotency_key=f'review-opening-{product.product_id}',
-            )
             products.append(product)
-
-        subscriptions = []
-        for index, customer in enumerate(customers):
-            status = 'PAUSED' if index == 8 else 'CANCELLED' if index == 9 else 'ACTIVE'
-            plan = ('DAILY', 'WEEKLY', 'MONTHLY')[index % 3]
-            start_date = today - timedelta(days=7 if plan == 'WEEKLY' else 1)
-            if plan == 'MONTHLY':
-                start_date = today
-            subscription = Subscription(
-                user_id=customer.user_id, product_id=products[index % len(products)].product_id,
-                quantity=Decimal('1.00'), unit_price=products[index % len(products)].price_per_unit,
-                plan_type=plan, status=status, start_date=start_date,
-            )
-            db.session.add(subscription)
-            db.session.flush()
-            subscriptions.append(subscription)
-
-        # Mix completed, pending (with a valid, expiring QR), and failed deliveries.
-        demo_delivery_states = ('DELIVERED', 'PENDING', 'FAILED', 'DELIVERED',
-                                'PENDING', 'DELIVERED', 'PENDING', 'FAILED')
-        delivered_counts = [0 for _customer in customers]
-        delivered_dates = [[] for _customer in customers]
-        for index, subscription in enumerate(subscriptions[:8]):
-            _add_delivery(subscription, executives[index % 2], today,
-                          demo_delivery_states[index], now)
-            if demo_delivery_states[index] == 'DELIVERED':
-                delivered_counts[index] += 1
-                delivered_dates[index].append(today)
-            if index < 3:
-                _add_delivery(subscription, executives[index % 2], today - timedelta(days=1),
-                              'DELIVERED', now - timedelta(days=1))
-                delivered_counts[index] += 1
-                delivered_dates[index].append(today - timedelta(days=1))
-        db.session.add(SubscriptionSkip(
-            sub_id=subscriptions[0].sub_id, skip_date=today + timedelta(days=2),
-            reason='Synthetic demo skip example',
-        ))
-
-        # Orders are synthetic records; they do not imply inventory deduction or payment collection.
-        for index, customer in enumerate(customers[:6]):
-            product = products[index % len(products)]
-            quantity = Decimal('2.00')
-            line_total = product.price_per_unit * quantity
-            order = Order(
-                user_id=customer.user_id, address_id=addresses[index].address_id,
-                idempotency_key=f'review-order-{index + 1}',
-                status='CANCELLED' if index == 5 else 'CONFIRMED',
-                subtotal=line_total, tax_amount=Decimal('0'), discount_amount=Decimal('0'),
-                total_amount=line_total, created_at=now - timedelta(days=index + 1),
-            )
-            db.session.add(order)
-            db.session.flush()
-            db.session.add(OrderItem(
-                order_id=order.order_id, product_id=product.product_id,
-                product_name=product.name, unit=product.unit, quantity=quantity,
-                unit_price=product.price_per_unit, line_total=line_total,
+            db.session.add(StockMovement(
+                product_id=product.product_id, actor_user_id=admin.user_id,
+                movement_type="ADJUSTMENT", quantity_delta=qty, stock_after=qty,
+                reference_type="demo_seed", note="Fictional reviewer opening stock",
+                idempotency_key=f"demo-opening-{product.product_id}",
             ))
 
-        # One itemized current-month bill per demo customer; statuses cover paid/partial/unpaid.
-        bill_number = 0
-        for index, customer in enumerate(customers):
-            delivered_quantity = Decimal(delivered_counts[index]) * subscriptions[index].quantity
-            if delivered_quantity <= 0:
-                continue
-            product = products[index % len(products)]
-            quantity = delivered_quantity
-            subtotal = product.price_per_unit * quantity
-            paid = subtotal if bill_number == 0 else subtotal / 2 if bill_number == 1 else Decimal('0')
-            payment_status = 'PAID' if paid == subtotal else 'PARTIAL' if paid else 'UNPAID'
-            bill = Bill(
-                user_id=customer.user_id, billing_month=today.month, billing_year=today.year,
-                subtotal=subtotal, tax_amount=Decimal('0'), discount_amount=Decimal('0'),
-                total_amount=subtotal, amount_paid=paid, payment_status=payment_status,
-            )
-            db.session.add(bill)
-            db.session.flush()
-            for service_day in delivered_dates[index]:
-                service_quantity = subscriptions[index].quantity
-                service_total = product.price_per_unit * service_quantity
-                db.session.add(BillLineItem(
-                    bill_id=bill.bill_id,
-                    description=f'{product.name} · synthetic demo delivery',
-                    service_date=service_day, quantity=service_quantity, unit=product.unit,
-                    unit_price=product.price_per_unit, line_total=service_total,
-                ))
-            if paid > 0:
-                db.session.add(PaymentTransaction(
-                    bill_id=bill.bill_id, received_by_user_id=admin.user_id,
-                    idempotency_key=f'review-payment-{bill.bill_id}', amount=paid,
-                    method='UPI' if index == 0 else 'CASH',
-                    reference=f'DEMO-RECORD-{bill.bill_id:04d}',
-                ))
-            bill_number += 1
-
-        complaint_states = ('OPEN', 'IN_PROGRESS', 'RESOLVED', 'RESOLVED', 'OPEN')
-        for index, status in enumerate(complaint_states):
-            resolved = status == 'RESOLVED'
-            db.session.add(Complaint(
-                user_id=customers[index].user_id,
-                assigned_to_user_id=admin.user_id if status != 'OPEN' else None,
-                subject=('Delivery timing feedback' if index % 2 == 0 else 'Product quality question'),
-                description='Fictional review data. No real customer submitted this complaint.',
-                status=status,
-                resolution_notes='Demo resolution recorded by the dairy team.' if resolved else None,
-                rating=5 if resolved else None,
-                created_at=now - timedelta(days=index + 1),
-                resolved_at=now - timedelta(days=1) if resolved else None,
-            ))
-
-        supplier = Supplier(
-            name='Demo Valley Dairy Supply', phone='9000000099',
-            address='Fictional supplier address for reviewer data',
-        )
+        supplier = Supplier(name="Example Dairy Supplier", phone="9000012345", address="Fictional supplier address")
         db.session.add(supplier)
         db.session.flush()
-        purchase_quantity = Decimal('25.00')
-        unit_cost = Decimal('35.00')
         purchase = SupplierPurchase(
             supplier_id=supplier.supplier_id, created_by_user_id=admin.user_id,
-            idempotency_key='review-supplier-purchase-1', status='RECEIVED',
-            total_cost=purchase_quantity * unit_cost,
+            idempotency_key="demo-supplier-purchase-001", status="RECEIVED",
+            total_cost=Decimal("1120.00"),
         )
         db.session.add(purchase)
         db.session.flush()
         db.session.add(SupplierPurchaseItem(
             purchase_id=purchase.purchase_id, product_id=products[0].product_id,
-            quantity=purchase_quantity, unit_cost=unit_cost,
+            quantity=Decimal("20.00"), unit_cost=Decimal("56.00"),
         ))
+        products[0].stock_qty += Decimal("20.00")
         db.session.add(StockReceipt(
             product_id=products[0].product_id, supplier_id=supplier.supplier_id,
-            purchase_id=purchase.purchase_id, quantity=purchase_quantity, unit_cost=unit_cost,
+            purchase_id=purchase.purchase_id, quantity=Decimal("20.00"), unit_cost=Decimal("56.00"),
         ))
-        add_stock(
-            products[0], purchase_quantity, movement_type='RECEIPT',
-            actor_user_id=admin.user_id, reference_type='supplier_purchase',
-            reference_id=purchase.purchase_id, note='Synthetic reviewer demo receipt',
-            idempotency_key=f'review-purchase-receipt-{purchase.purchase_id}',
-        )
+        db.session.add(StockMovement(
+            product_id=products[0].product_id, actor_user_id=admin.user_id,
+            movement_type="RECEIPT", quantity_delta=Decimal("20.00"),
+            stock_after=products[0].stock_qty, reference_type="supplier_purchase",
+            reference_id=purchase.purchase_id, note="Fictional demo supplier receipt",
+            idempotency_key="demo-receipt-001",
+        ))
+
+        active = []
+        for index, customer in enumerate(customers):
+            status = "PAUSED" if index == 8 else "CANCELLED" if index == 9 else "ACTIVE"
+            product = products[index % len(products)]
+            subscription = Subscription(
+                user_id=customer.user_id, product_id=product.product_id,
+                quantity=Decimal("1.00"), unit_price=product.price_per_unit,
+                plan_type="WEEKLY" if index % 3 == 1 else "DAILY", status=status,
+                start_date=today - timedelta(days=28 if index % 3 == 1 else 30),
+                end_date=today - timedelta(days=1) if status == "CANCELLED" else None,
+            )
+            db.session.add(subscription)
+            db.session.flush()
+            if status == "ACTIVE":
+                active.append((index, customer, product, subscription))
+            if index == 2:
+                skipped_date = tomorrow + timedelta(days=2)
+                db.session.add(SubscriptionSkip(
+                    sub_id=subscription.sub_id, skip_date=skipped_date, reason="Reviewer example skip",
+                ))
+                db.session.add(Delivery(
+                    sub_id=subscription.sub_id, exec_id=executives[index % 2].exec_id,
+                    scheduled_date=skipped_date, status="SKIPPED",
+                ))
+
+        delivered_records = {}
+        for index, customer, product, subscription in active:
+            executive = executives[index % 2]
+            delivered = Delivery(
+                sub_id=subscription.sub_id, exec_id=executive.exec_id,
+                scheduled_date=yesterday, status="DELIVERED", confirmed_at=datetime.utcnow(),
+            )
+            pending = Delivery(
+                sub_id=subscription.sub_id, exec_id=executive.exec_id,
+                scheduled_date=today, status="PENDING",
+                qr_nonce=secrets.token_urlsafe(18), qr_expires_at=qr_expiry(today),
+            )
+            db.session.add_all([delivered, pending])
+            db.session.flush()
+            delivered.qr_hash = make_qr_hash(delivered.delivery_id, subscription.sub_id, yesterday)
+            pending.qr_hash = make_qr_hash(
+                pending.delivery_id, subscription.sub_id, today, pending.qr_nonce,
+                pending.qr_expires_at, customer.user_id,
+            )
+            if index == 0:
+                db.session.add(Delivery(
+                    sub_id=subscription.sub_id, exec_id=executive.exec_id,
+                    scheduled_date=today - timedelta(days=2), status="FAILED",
+                    exception_reason="Fictional example: customer unavailable",
+                ))
+            delivered_records[customer.user_id] = (delivered, product, subscription)
+            product.stock_qty -= subscription.quantity
+            db.session.add(StockMovement(
+                product_id=product.product_id, actor_user_id=admin.user_id,
+                movement_type="DELIVERY", quantity_delta=-subscription.quantity,
+                stock_after=product.stock_qty, reference_type="delivery",
+                reference_id=delivered.delivery_id, note="Fictional subscription delivery",
+                idempotency_key=f"demo-delivery-{delivered.delivery_id}",
+            ))
 
         for index, customer in enumerate(customers[:4]):
-            db.session.add(Notification(
-                user_id=customer.user_id, channel='IN_APP',
-                subject='Reviewer demo delivery update',
-                message='This is synthetic reviewer data; no real delivery is being arranged.',
-                is_read=index % 2 == 0,
+            product = products[index]
+            order = Order(
+                user_id=customer.user_id, address_id=addresses[index].address_id,
+                idempotency_key=f"demo-order-{index + 1:03}", status="CONFIRMED",
+                subtotal=product.price_per_unit, tax_amount=Decimal("0.00"),
+                discount_amount=Decimal("0.00"), total_amount=product.price_per_unit,
+            )
+            db.session.add(order)
+            db.session.flush()
+            db.session.add(OrderItem(
+                order_id=order.order_id, product_id=product.product_id, product_name=product.name,
+                unit=product.unit, quantity=Decimal("1.00"),
+                unit_price=product.price_per_unit, line_total=product.price_per_unit,
             ))
-        db.session.add(Notification(
-            user_id=admin.user_id, channel='IN_APP', subject='Reviewer demo is ready',
-            message='All records in this database are fictional and shared with reviewers.',
+
+        for customer in customers:
+            record = delivered_records.get(customer.user_id)
+            if not record:
+                continue
+            delivery, product, subscription = record
+            amount = product.price_per_unit * subscription.quantity
+            bill = Bill(
+                user_id=customer.user_id, billing_month=delivery.scheduled_date.month,
+                billing_year=delivery.scheduled_date.year,
+                subtotal=amount, tax_amount=Decimal("0.00"), discount_amount=Decimal("0.00"),
+                total_amount=amount, amount_paid=Decimal("0.00"), payment_status="UNPAID",
+            )
+            db.session.add(bill)
+            db.session.flush()
+            db.session.add(BillLineItem(
+                bill_id=bill.bill_id, description=f"{product.name} subscription delivery",
+                service_date=delivery.scheduled_date, quantity=subscription.quantity,
+                unit=product.unit, unit_price=product.price_per_unit, line_total=amount,
+            ))
+            customer_number = int(customer.email.removeprefix("customer").split("@")[0])
+            paid = amount if customer_number == 1 else (
+                (amount / 2).quantize(Decimal("0.01")) if customer_number == 2 else Decimal("0.00")
+            )
+            if paid:
+                db.session.add(PaymentTransaction(
+                    bill_id=bill.bill_id, received_by_user_id=admin.user_id,
+                    idempotency_key=f"demo-payment-{customer_number:03}", amount=paid,
+                    method="UPI" if customer_number == 1 else "CASH",
+                    reference=f"DEMO-RECEIPT-{customer_number:03}",
+                ))
+                bill.amount_paid = paid
+                bill.payment_status = "PAID" if paid >= amount else "PARTIAL"
+
+        for index, customer in enumerate(customers[:3], 1):
+            db.session.add(Complaint(
+                user_id=customer.user_id, assigned_to_user_id=admin.user_id,
+                subject="Delivery service feedback",
+                description=f"Fictional reviewer example complaint {index}.",
+                status="OPEN" if index == 1 else "RESOLVED",
+                resolution_notes=None if index == 1 else "Resolved for demonstration purposes.",
+            ))
+        for customer in customers:
+            db.session.add(Notification(
+                user_id=customer.user_id, channel="IN_APP",
+                subject="Welcome to the Milkroute review demo",
+                message="Fictional demo data only. Do not enter personal or payment details.",
+            ))
+        db.session.add(AuditLog(
+            actor_user_id=admin.user_id, action="demo.seed", entity_type="review_dataset",
+            entity_id="v1", details="Fictional college project review dataset.",
         ))
-        record_audit(admin.user_id, 'demo.seed.completed', 'dataset', 'review', {
-            'synthetic': True, 'customers': len(customers), 'products': len(products),
-        })
         db.session.commit()
-        print('Seeded fictional reviewer data. Demo credentials are listed in the README.')
-        return True
+        print("Fictional Milkroute reviewer data seeded into the isolated database.")
+        print("Login accounts are documented in the project README.")
 
 
-if __name__ == '__main__':
-    seed()
+if __name__ == "__main__":
+    try:
+        seed()
+    except SystemExit:
+        raise
+    except Exception:
+        if _seed_app is not None:
+            with _seed_app.app_context():
+                db.session.rollback()
+                _seed_app.logger.exception("Demo seed failed; transaction rolled back.")
+        else:
+            db.session.rollback()
+            print("Demo seed failed; transaction rolled back.", file=sys.stderr)
+        raise

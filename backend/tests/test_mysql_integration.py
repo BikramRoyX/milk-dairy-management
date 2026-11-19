@@ -35,6 +35,23 @@ def test_mysql_model_round_trip_and_transaction_rollback(app):
         assert loaded.stock_qty == Decimal('3.50')
 
 
+def test_mysql_enforces_nonnegative_inventory_constraint(app):
+    from sqlalchemy.exc import IntegrityError
+    with app.app_context():
+        if db.engine.dialect.name != 'mysql':
+            pytest.skip('Requires TEST_DATABASE_URL configured for MySQL 8')
+        product = Product(name='Stock Guard Milk', price_per_unit=Decimal('1.00'),
+                          unit='litre', category='Milk', stock_qty=Decimal('0.00'),
+                          reorder_level=Decimal('0.00'))
+        db.session.add(product)
+        db.session.commit()
+        product.stock_qty = Decimal('-1.00')
+        with pytest.raises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()
+        assert db.session.get(Product, product.product_id).stock_qty == Decimal('0.00')
+
+
 def test_mysql_concurrent_schedule_generation_is_idempotent(app):
     from services.delivery import generate_schedule,business_today
     with app.app_context():

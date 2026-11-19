@@ -1,7 +1,8 @@
 import os
 import json
 import logging
-if os.getenv('APP_ENV', 'development').lower() not in ('production', 'staging'):
+import ssl
+if os.getenv('APP_ENV', 'development').lower() != 'production':
     from dotenv import load_dotenv
     load_dotenv()
 
@@ -22,13 +23,13 @@ class JsonLogFormatter(logging.Formatter):
             item['exception'] = self.formatException(record.exc_info)
         return json.dumps(item, ensure_ascii=False)
 from config import Config, validate_runtime_config, validate_test_database_url
-from extensions import db, jwt, migrate
+from extensions import db, jwt
 
 
 def create_app(config_object=Config):
     app = Flask(__name__)
     app.config.from_object(config_object)
-    if app.config.get('APP_ENV') in ('production', 'staging'):
+    if app.config.get('APP_ENV') in ('staging', 'production'):
         handler = logging.StreamHandler()
         handler.setFormatter(JsonLogFormatter())
         app.logger.handlers.clear()
@@ -41,10 +42,28 @@ def create_app(config_object=Config):
         validate_test_database_url(app.config['SQLALCHEMY_DATABASE_URI'])
     validate_runtime_config(app.config)
     CORS(app, origins=[app.config['FRONTEND_ORIGIN']])
+    from sqlalchemy.engine import make_url
+    database_url = make_url(app.config['SQLALCHEMY_DATABASE_URI'])
+    if database_url.get_backend_name() == 'mysql':
+        engine_options = {
+            **app.config.get('SQLALCHEMY_ENGINE_OPTIONS', {}),
+            'pool_size': int(app.config.get('DB_POOL_SIZE', 5)),
+            'max_overflow': int(app.config.get('DB_MAX_OVERFLOW', 2)),
+            'pool_timeout': int(app.config.get('DB_POOL_TIMEOUT', 15)),
+            'pool_recycle': int(app.config.get('DB_POOL_RECYCLE', 300)),
+        }
+        ssl_enabled = app.config.get('DB_SSL_ENABLED', app.config.get('APP_ENV') in ('staging', 'production'))
+        if ssl_enabled:
+            ca_file = app.config.get('DB_SSL_CA')
+            engine_options['connect_args'] = {
+                'connect_timeout': 10,
+                'ssl': ssl.create_default_context(cafile=ca_file or None),
+            }
+        app.config['SQLALCHEMY_ENGINE_OPTIONS'] = engine_options
     db.init_app(app)
+    from extensions import migrate
+    migrate.init_app(app, db, compare_type=True)
     jwt.init_app(app)
-    migrate.init_app(app, db, directory=os.path.join(os.path.dirname(__file__), 'migrations'),
-                     compare_type=True, render_as_batch=False)
 
     @jwt.token_in_blocklist_loader
     def token_is_revoked(_jwt_header, jwt_payload):
@@ -72,6 +91,16 @@ def create_app(config_object=Config):
             app.logger.exception('Readiness check failed: database')
             db.session.rollback()
             return jsonify(status='unavailable', checks={'database': 'unavailable'}), 503
+
+        if app.config.get('CELERY_ENABLED'):
+            try:
+                from redis import Redis
+                Redis.from_url(app.config['REDIS_URL'], socket_connect_timeout=3,
+                               socket_timeout=3).ping()
+                checks['redis'] = 'ok'
+            except Exception:
+                app.logger.exception('Readiness check failed: Redis broker')
+                return jsonify(status='unavailable', checks={**checks, 'redis': 'unavailable'}), 503
 
         return jsonify(status='ok', checks=checks)
 

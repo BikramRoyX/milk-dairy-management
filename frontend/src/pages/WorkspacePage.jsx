@@ -6,16 +6,61 @@ import {
   Check, CirclePlus, Clock3, CreditCard, FileText, Milk, PackageCheck, RefreshCw,
   ShoppingBag, ShoppingCart, Truck, Users,
 } from 'lucide-react';
-import {
-  Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip,
-  XAxis, YAxis,
-} from 'recharts';
+import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement,
+  ArcElement, Filler, Tooltip, Legend } from 'chart.js';
+import { Doughnut, Line } from 'react-chartjs-2';
 import { api, newIdempotencyKey } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import {
   Button, DataTable, EmptyState, ErrorState, FieldInput, FormField, Modal,
   PageTitle, SelectField, Spinner, StatCard, StatusBadge, Toast,
 } from '../components/ui.jsx';
+
+ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, ArcElement, Filler, Tooltip, Legend);
+
+const chartOptions = {
+  responsive: true,
+  maintainAspectRatio: false,
+  plugins: { legend: { display: false }, tooltip: { mode: 'index', intersect: false } },
+  interaction: { mode: 'index', intersect: false },
+  scales: {
+    x: { grid: { display: false }, border: { display: false }, ticks: { color: '#78857d' } },
+    y: { border: { display: false }, grid: { color: '#edf1ee' }, ticks: { color: '#78857d' } },
+  },
+};
+
+function LineChart({ rows, label, color = '#277854', moneyAxis = false, fill = true }) {
+  const data = {
+    labels: rows.map((item) => item.label),
+    datasets: [{ label, data: rows.map((item) => Number(item.value)), borderColor: color,
+      backgroundColor: fill ? `${color}20` : color, fill, tension: 0.32, pointRadius: 2,
+      pointHoverRadius: 5, borderWidth: 2 }],
+  };
+  const options = {
+    ...chartOptions,
+    scales: {
+      ...chartOptions.scales,
+      y: { ...chartOptions.scales.y, beginAtZero: true,
+        ticks: { ...chartOptions.scales.y.ticks, ...(moneyAxis ? { callback: (value) => `₹${value}` } : {}) } },
+    },
+    plugins: { ...chartOptions.plugins, tooltip: { callbacks: { label: (context) =>
+      `${label}: ${moneyAxis ? money(context.parsed.y) : context.parsed.y}` } } },
+  };
+  return <div className="chart-wrap"><Line data={data} options={options} aria-label={label} role="img" /></div>;
+}
+
+function DoughnutChart({ rows }) {
+  const palette = ['#247752', '#6eae85', '#d9ae61', '#7390a6', '#baa5d7'];
+  const data = { labels: rows.map((item) => item.label), datasets: [{
+    data: rows.map((item) => Number(item.value)), backgroundColor: rows.map((_, i) => palette[i % palette.length]),
+    borderColor: '#fff', borderWidth: 3,
+  }] };
+  return <div className="chart-wrap chart-donut"><Doughnut data={data} options={{
+    responsive: true, maintainAspectRatio: false, cutout: '62%',
+    plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, padding: 16 } },
+      tooltip: { callbacks: { label: (context) => `${context.label}: ${money(context.parsed)}` } } },
+  }} aria-label="Customers by area" role="img" /></div>;
+}
 
 function useEndpoint(path, config) {
   const [data, setData] = useState(null);
@@ -97,14 +142,14 @@ function AdminOverview() {
       </div>
       <div className="dashboard-grid">
         <Surface><SectionHeader title="Sales by product" detail="Recorded delivered subscriptions" />
-          {data?.sales_by_product?.length ? <div className="chart-wrap"><ResponsiveContainer width="100%" height={280}><AreaChart data={data.sales_by_product} margin={{ left: 4, right: 15, top: 10 }}><defs><linearGradient id="salesFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#277854" stopOpacity={0.18} /><stop offset="95%" stopColor="#277854" stopOpacity={0.01} /></linearGradient></defs><CartesianGrid stroke="#edf1ee" vertical={false} /><XAxis dataKey="label" tickLine={false} axisLine={false} /><YAxis tickLine={false} axisLine={false} tickFormatter={(value) => `₹${value}`} /><Tooltip formatter={(value) => money(value)} /><Area type="monotone" dataKey="value" name="Sales" stroke="#277854" strokeWidth={2.5} fill="url(#salesFill)" /></AreaChart></ResponsiveContainer></div> : <EmptyState title="No sales recorded yet">Sales will appear after deliveries are confirmed.</EmptyState>}
+          {data?.sales_by_product?.length ? <LineChart rows={data.sales_by_product} label="Sales" moneyAxis /> : <EmptyState title="No sales recorded yet">Sales will appear after deliveries are confirmed.</EmptyState>}
         </Surface>
         <Surface><SectionHeader title="Customers by area" detail="Delivered subscription sales" />
-          {data?.sales_by_area?.length ? <div className="chart-wrap chart-donut"><ResponsiveContainer width="100%" height={235}><PieChart><Pie data={data.sales_by_area} dataKey="value" nameKey="label" innerRadius={60} outerRadius={91} paddingAngle={3}>{data.sales_by_area.map((item, index) => <Cell key={item.label} fill={['#247752', '#6eae85', '#d9ae61', '#7390a6', '#baa5d7'][index % 5]} />)}</Pie><Tooltip formatter={(value) => money(value)} /></PieChart></ResponsiveContainer></div> : <EmptyState title="No area data">Area totals appear after deliveries are confirmed.</EmptyState>}
+          {data?.sales_by_area?.length ? <DoughnutChart rows={data.sales_by_area} /> : <EmptyState title="No area data">Area totals appear after deliveries are confirmed.</EmptyState>}
         </Surface>
       </div>
       <Surface><SectionHeader title="Customer growth" detail="Customer account creation by month" />
-        {data?.customer_growth?.length ? <div className="chart-wrap"><ResponsiveContainer width="100%" height={225}><AreaChart data={data.customer_growth}><CartesianGrid stroke="#edf1ee" vertical={false} /><XAxis dataKey="label" tickLine={false} axisLine={false} /><YAxis allowDecimals={false} tickLine={false} axisLine={false} /><Tooltip /><Area type="monotone" dataKey="value" name="Customers" stroke="#477b5a" fill="#e7f1e9" /></AreaChart></ResponsiveContainer></div> : <EmptyState title="No customer growth data">New customer registrations will appear here.</EmptyState>}
+        {data?.customer_growth?.length ? <LineChart rows={data.customer_growth} label="Customers" color="#477b5a" /> : <EmptyState title="No customer growth data">New customer registrations will appear here.</EmptyState>}
       </Surface>
     </>}
   </>;
@@ -473,17 +518,17 @@ function AdminDeliveries() {
     { key: 'status', label: 'Status', render: (row) => <StatusBadge value={row.status} /> },
     { key: 'exec_id', label: 'Assigned to', render: (row) => <select className="table-select" aria-label={`Assign ${row.customer}`} value={row.exec_id || ''} onChange={(event) => assignDelivery(row, event.target.value, resource, show)}><option value="">Unassigned</option>{(executives.data || []).filter((exec) => exec.is_active).map((exec) => <option key={exec.exec_id} value={exec.exec_id}>{exec.name} · {exec.area}</option>)}</select> },
   ];
-  const generateSchedule = async () => {
+  const generate = async () => {
     setGenerating(true);
     try {
       const result = await api.post('/deliveries/generate', { date: day });
-      show(`${result.created} delivery${result.created === 1 ? '' : 'ies'} scheduled for ${formatDate(day)}.`);
+      show(`Schedule ready: ${result.created} deliveries created.`);
       resource.refresh();
     } catch (error) { show(error.message, 'error'); }
     finally { setGenerating(false); }
   };
-  return <><PageTitle eyebrow="ROUTE OPERATIONS" title="Delivery management" description="Review the daily route and assign work to executives by area." action={<div className="button-row"><Button onClick={generateSchedule} disabled={generating}><Truck size={16} />{generating ? 'Generating…' : 'Generate schedule'}</Button><Button variant="outline" onClick={() => { resource.refresh(); executives.refresh(); }}><RefreshCw size={16} />Refresh</Button></div>} />
-    <div className="filter-strip"><label className="date-filter">Delivery date<input className="field" type="date" value={day} onChange={(event) => setDay(event.target.value)} /></label><span className="text-pill">{resource.data?.length || 0} scheduled</span><Button variant="outline" onClick={() => api.download(`/reports/delivery-schedule?date=${day}`, `delivery-schedule-${day}.pdf`).catch((error) => show(error.message, 'error'))}><ArrowDownToLine size={16} />Download PDF</Button></div>
+  return <><PageTitle eyebrow="ROUTE OPERATIONS" title="Delivery management" description="Review the daily route and assign work to executives by area." action={<Button variant="outline" onClick={() => { resource.refresh(); executives.refresh(); }}><RefreshCw size={16} />Refresh</Button>} />
+    <div className="filter-strip"><label className="date-filter">Delivery date<input className="field" type="date" value={day} onChange={(event) => setDay(event.target.value)} /></label><span className="text-pill">{resource.data?.length || 0} scheduled</span><Button disabled={generating} onClick={generate}>{generating ? 'Generating…' : 'Generate schedule'}</Button><Button variant="outline" onClick={() => api.download(`/reports/delivery-schedule?date=${day}`, `delivery-schedule-${day}.pdf`).catch((error) => show(error.message, 'error'))}><ArrowDownToLine size={16} />Download PDF</Button></div>
     <DataTable columns={columns} rows={resource.data || []} loading={resource.loading} error={resource.error} onRetry={resource.refresh} searchHint="Search customer, product or area" emptyTitle="No deliveries for this date" />{toast}</>;
 }
 
@@ -723,9 +768,9 @@ function AnalyticsPage() {
   return <><PageTitle eyebrow="BUSINESS PERFORMANCE" title="Analytics" description="Charts use current delivered, billed and customer records." action={<Button variant="outline" onClick={resource.refresh}><RefreshCw size={16} />Refresh</Button>} />
     {resource.loading ? <Spinner /> : resource.error ? <ErrorState message={resource.error} onRetry={resource.refresh} /> : <>
       <div className="stats-grid"><StatCard label="Revenue billed" value={money(resource.data?.revenue_billed)} icon={Banknote} /><StatCard label="Revenue collected" value={money(resource.data?.revenue_collected)} icon={CreditCard} tone="blue" /><StatCard label="Delivery success" value={`${resource.data?.delivery_success_rate ?? 0}%`} detail="Delivered vs failed or missed attempts" icon={Truck} tone="gold" /><StatCard label="Complaint rating" value={resource.data?.avg_complaint_rating == null ? '—' : `${Number(resource.data.avg_complaint_rating).toFixed(1)} / 5`} icon={Activity} tone="violet" /></div>
-      <div className="dashboard-grid"><Surface><SectionHeader title="Sales by product" detail="Delivered subscription value" />{resource.data?.sales_by_product?.length ? <div className="chart-wrap"><ResponsiveContainer width="100%" height={300}><AreaChart data={resource.data.sales_by_product}><CartesianGrid stroke="#edf1ee" vertical={false} /><XAxis dataKey="label" tickLine={false} axisLine={false} /><YAxis tickFormatter={(value) => `₹${value}`} tickLine={false} axisLine={false} /><Tooltip formatter={(value) => money(value)} /><Area type="monotone" dataKey="value" name="Sales" stroke="#277854" fill="#e7f1e9" /></AreaChart></ResponsiveContainer></div> : <EmptyState title="No sales data yet" />}</Surface>
-        <Surface><SectionHeader title="Sales by area" detail="Delivered subscription value" />{resource.data?.sales_by_area?.length ? <div className="chart-wrap"><ResponsiveContainer width="100%" height={300}><AreaChart data={resource.data.sales_by_area}><CartesianGrid stroke="#edf1ee" vertical={false} /><XAxis dataKey="label" tickLine={false} axisLine={false} /><YAxis tickFormatter={(value) => `₹${value}`} tickLine={false} axisLine={false} /><Tooltip formatter={(value) => money(value)} /><Area type="monotone" dataKey="value" name="Sales" stroke="#d1a14d" fill="#f8f0df" /></AreaChart></ResponsiveContainer></div> : <EmptyState title="No area data yet" />}</Surface></div>
-      <Surface><SectionHeader title="Customer growth" detail="Registered customers by month" />{resource.data?.customer_growth?.length ? <div className="chart-wrap"><ResponsiveContainer width="100%" height={250}><AreaChart data={resource.data.customer_growth}><CartesianGrid stroke="#edf1ee" vertical={false} /><XAxis dataKey="label" tickLine={false} axisLine={false} /><YAxis allowDecimals={false} tickLine={false} axisLine={false} /><Tooltip /><Area type="monotone" dataKey="value" name="Customers" stroke="#3f8060" fill="#e7f1e9" /></AreaChart></ResponsiveContainer></div> : <EmptyState title="No customer growth data yet" />}</Surface>
+      <div className="dashboard-grid"><Surface><SectionHeader title="Sales by product" detail="Delivered subscription value" />{resource.data?.sales_by_product?.length ? <LineChart rows={resource.data.sales_by_product} label="Sales" moneyAxis /> : <EmptyState title="No sales data yet" />}</Surface>
+        <Surface><SectionHeader title="Sales by area" detail="Delivered subscription value" />{resource.data?.sales_by_area?.length ? <LineChart rows={resource.data.sales_by_area} label="Sales" moneyAxis color="#b18438" /> : <EmptyState title="No area data yet" />}</Surface></div>
+      <Surface><SectionHeader title="Customer growth" detail="Registered customers by month" />{resource.data?.customer_growth?.length ? <LineChart rows={resource.data.customer_growth} label="Customers" color="#3f8060" /> : <EmptyState title="No customer growth data yet" />}</Surface>
     </>}
   </>;
 }

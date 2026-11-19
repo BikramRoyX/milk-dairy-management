@@ -1,131 +1,124 @@
 import os
+
 from sqlalchemy.engine import make_url
 
 
 MIN_SECRET_LENGTH = 32
 INSECURE_SECRET_VALUES = {
-    '', 'change-me', 'changeme', 'local-only-change-me',
-    'local-only-change-me-too', 'secret',
+    "", "change-me", "changeme", "local-only-change-me",
+    "local-only-change-me-too", "secret",
 }
 
 
+def normalize_database_url(value, app_env="development"):
+    """Normalize MySQL URLs to PyMySQL and require TLS for hosted deployments."""
+    if not value:
+        return value
+    try:
+        url = make_url(value)
+    except (TypeError, ValueError) as error:
+        raise RuntimeError("DATABASE_URL is invalid") from error
+
+    if url.get_backend_name() == "mysql":
+        if url.drivername == "mysql":
+            url = url.set(drivername="mysql+pymysql")
+        if app_env in {"staging", "production"} and not _truthy(os.getenv("DB_SSL_ENABLED", "true")):
+            raise RuntimeError("MySQL connections in staging and production must use TLS")
+    return url.render_as_string(hide_password=False)
+
+
+def _truthy(value):
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
+
+
 def validate_production_secrets(jwt_secret, qr_secret):
-    """Return configuration errors for secrets that are unsafe to deploy."""
     errors = []
-    for name, value in (('JWT_SECRET_KEY', jwt_secret), ('QR_SECRET', qr_secret)):
-        normalized = value.strip() if isinstance(value, str) else ''
+    for name, value in (("JWT_SECRET_KEY", jwt_secret), ("QR_SECRET", qr_secret)):
+        normalized = value.strip() if isinstance(value, str) else ""
         lowered = normalized.lower()
         if (len(normalized) < MIN_SECRET_LENGTH or lowered in INSECURE_SECRET_VALUES
-                or lowered.startswith('replace-with-') or 'placeholder' in lowered):
-            errors.append(f'{name} must be a unique, non-placeholder secret of at least {MIN_SECRET_LENGTH} characters')
-    normalized_jwt = jwt_secret.strip() if isinstance(jwt_secret, str) else ''
-    normalized_qr = qr_secret.strip() if isinstance(qr_secret, str) else ''
+                or lowered.startswith("replace-with-") or "placeholder" in lowered):
+            errors.append(f"{name} must be a unique, non-placeholder secret of at least {MIN_SECRET_LENGTH} characters")
+    normalized_jwt = jwt_secret.strip() if isinstance(jwt_secret, str) else ""
+    normalized_qr = qr_secret.strip() if isinstance(qr_secret, str) else ""
     if normalized_jwt and normalized_qr and normalized_jwt == normalized_qr:
-        errors.append('JWT_SECRET_KEY and QR_SECRET must be different values')
+        errors.append("JWT_SECRET_KEY and QR_SECRET must be different values")
     return errors
 
 
 def validate_runtime_config(config):
-    """Require explicit test secrets in tests and strong secrets at runtime."""
-    if config.get('TESTING') or config.get('APP_ENV') in ('test', 'testing'):
-        missing = [name for name in ('JWT_SECRET_KEY', 'QR_SECRET') if not config.get(name)]
+    errors = []
+    if config.get("TESTING") or config.get("APP_ENV") in ("test", "testing"):
+        missing = [name for name in ("JWT_SECRET_KEY", "QR_SECRET") if not config.get(name)]
         if missing:
-            raise RuntimeError('Missing test configuration: ' + ', '.join(missing))
+            raise RuntimeError("Missing test configuration: " + ", ".join(missing))
         return
-    errors = validate_production_secrets(config.get('JWT_SECRET_KEY'), config.get('QR_SECRET'))
-    if config.get('APP_ENV') in ('production', 'staging'):
-        database_url = config.get('SQLALCHEMY_DATABASE_URI') or ''
+    errors.extend(validate_production_secrets(config.get("JWT_SECRET_KEY"), config.get("QR_SECRET")))
+    if config.get("APP_ENV") in {"staging", "production"}:
+        database_url = config.get("SQLALCHEMY_DATABASE_URI") or ""
         try:
-            database_backend = make_url(database_url).get_backend_name()
-        except (TypeError, ValueError):
-            database_backend = ''
-        if database_backend != 'postgresql':
-            errors.append('Production DATABASE_URL must use PostgreSQL; SQLite and MySQL are not supported')
-        else:
             url = make_url(database_url)
-            if url.host not in ('localhost', '127.0.0.1', '::1') and url.query.get('sslmode') not in ('require', 'verify-ca', 'verify-full'):
-                errors.append('Remote PostgreSQL DATABASE_URL must require TLS with sslmode=require or stronger')
-        origin = config.get('FRONTEND_ORIGIN') or ''
-        if not origin.startswith('https://') or 'localhost' in origin or '*' in origin:
-            errors.append('Production FRONTEND_ORIGIN must be the exact HTTPS frontend origin')
+            backend = url.get_backend_name()
+        except (TypeError, ValueError):
+            url, backend = None, ""
+        if backend != "mysql":
+            errors.append("Staging and production DATABASE_URL must use MySQL 8 or MySQL-compatible TiDB")
+        if backend == "mysql" and not config.get("DB_SSL_ENABLED", True):
+            errors.append("Staging and production MySQL connections must require TLS")
+        origin = config.get("FRONTEND_ORIGIN") or ""
+        if not origin.startswith("https://") or "localhost" in origin or "*" in origin:
+            errors.append("Staging and production FRONTEND_ORIGIN must be the exact HTTPS frontend origin")
+        if config.get("EMAIL_NOTIFICATIONS_ENABLED") and not all(
+                config.get(key) for key in ("SMTP_HOST", "SMTP_FROM")):
+            errors.append("Enabled email notifications require SMTP_HOST and SMTP_FROM")
+        if config.get("CELERY_ENABLED") and not config.get("REDIS_URL"):
+            errors.append("CELERY_ENABLED requires REDIS_URL")
     if errors:
-        raise RuntimeError('Invalid application secrets: ' + '; '.join(errors))
-
-
-def normalize_database_url(database_url):
-    """Normalize provider PostgreSQL URLs to the pinned Psycopg 3 driver."""
-    if not database_url:
-        return database_url
-    if database_url.startswith('postgres://'):
-        database_url = 'postgresql://' + database_url[len('postgres://'):]
-    url = make_url(database_url)
-    if url.get_backend_name() == 'postgresql' and url.drivername in ('postgresql', 'postgres'):
-        url = url.set(drivername='postgresql+psycopg')
-    return url.render_as_string(hide_password=False)
-
-
-def database_settings(database_url):
-    """Normalize a URL and set bounded PostgreSQL pool/driver options."""
-    normalized = normalize_database_url(database_url)
-    url = make_url(normalized)
-    if url.get_backend_name() != 'postgresql':
-        return normalized, {'pool_pre_ping': True}
-    if url.host not in ('localhost', '127.0.0.1', '::1'):
-        sslmode = url.query.get('sslmode')
-        if sslmode not in (None, 'require', 'verify-ca', 'verify-full'):
-            raise ValueError('Remote PostgreSQL DATABASE_URL must require TLS')
-        options = {}
-        if 'sslmode' not in url.query:
-            options['sslmode'] = 'require'
-        if 'connect_timeout' not in url.query:
-            options['connect_timeout'] = '10'
-        if options:
-            url = url.update_query_dict(options)
-    normalized = url.render_as_string(hide_password=False)
-    return normalized, {
-        'pool_pre_ping': True,
-        'pool_size': max(1, int(os.getenv('DB_POOL_SIZE', '3'))),
-        'max_overflow': max(0, int(os.getenv('DB_MAX_OVERFLOW', '1'))),
-        'pool_timeout': max(1, int(os.getenv('DB_POOL_TIMEOUT', '30'))),
-        'pool_recycle': max(60, int(os.getenv('DB_POOL_RECYCLE', '1800'))),
-        # Supavisor transaction pooling does not support server-side prepared statements.
-        'connect_args': {'prepare_threshold': None},
-    }
+        raise RuntimeError("Invalid application configuration: " + "; ".join(errors))
 
 
 def validate_test_database_url(database_url):
-    """Only allow SQLite or a local disposable PostgreSQL database in tests."""
+    """Keep integration tests on disposable local databases, never hosted services."""
     try:
         url = make_url(database_url)
     except (TypeError, ValueError) as error:
-        raise RuntimeError('Invalid TEST_DATABASE_URL') from error
+        raise RuntimeError("Invalid TEST_DATABASE_URL") from error
     backend = url.get_backend_name()
-    if backend == 'sqlite':
+    if backend == "sqlite":
         return
-    if backend == 'postgresql' and url.host in ('localhost', '127.0.0.1', '::1') and url.database:
-        if not (url.database.endswith('_test') or url.database.endswith('_test_db')):
-            raise RuntimeError('Local PostgreSQL TEST_DATABASE_URL database name must end in _test')
-        return
-    raise RuntimeError('TEST_DATABASE_URL must use SQLite or a local disposable PostgreSQL database')
+    if backend == "mysql" and url.host in ("localhost", "127.0.0.1", "::1"):
+        if (url.database or "").endswith("_test"):
+            return
+        raise RuntimeError("Local MySQL TEST_DATABASE_URL database name must end in _test")
+    raise RuntimeError("TEST_DATABASE_URL must use SQLite or local MySQL with a _test database name")
 
 
 class Config:
-    APP_ENV = os.getenv('APP_ENV', 'development').lower()
-    SQLALCHEMY_DATABASE_URI, SQLALCHEMY_ENGINE_OPTIONS = database_settings(
-        os.getenv('DATABASE_URL', 'sqlite:///dairy.db'))
+    APP_ENV = os.getenv("APP_ENV", "development").lower()
+    DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///milkroute.db")
+    SQLALCHEMY_DATABASE_URI = normalize_database_url(DATABASE_URL, APP_ENV)
     SQLALCHEMY_TRACK_MODIFICATIONS = False
-    JWT_SECRET_KEY = os.getenv('JWT_SECRET_KEY')
-    QR_SECRET = os.getenv('QR_SECRET')
-    FRONTEND_ORIGIN = os.getenv('FRONTEND_ORIGIN', 'http://localhost:5173')
+    SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
+    JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY")
+    QR_SECRET = os.getenv("QR_SECRET")
+    FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
     JWT_ACCESS_TOKEN_EXPIRES = 28800
-    LOGIN_MAX_ATTEMPTS = int(os.getenv('LOGIN_MAX_ATTEMPTS', '5'))
-    REGISTER_MAX_ATTEMPTS = int(os.getenv('REGISTER_MAX_ATTEMPTS', '20'))
-    PASSWORD_RESET_MAX_ATTEMPTS = int(os.getenv('PASSWORD_RESET_MAX_ATTEMPTS', '5'))
-    LOGIN_WINDOW_SECONDS = int(os.getenv('LOGIN_WINDOW_SECONDS', '900'))
-    PASSWORD_RESET_MINUTES = int(os.getenv('PASSWORD_RESET_MINUTES', '30'))
-    SMTP_HOST = os.getenv('SMTP_HOST')
-    SMTP_PORT = int(os.getenv('SMTP_PORT', '587'))
-    SMTP_USER = os.getenv('SMTP_USER')
-    SMTP_PASS = os.getenv('SMTP_PASS')
-    SMTP_FROM = os.getenv('SMTP_FROM')
-    EMAIL_NOTIFICATIONS_ENABLED = os.getenv('EMAIL_NOTIFICATIONS_ENABLED', 'false').lower() == 'true'
+    LOGIN_MAX_ATTEMPTS = int(os.getenv("LOGIN_MAX_ATTEMPTS", "5"))
+    LOGIN_WINDOW_SECONDS = int(os.getenv("LOGIN_WINDOW_SECONDS", "900"))
+    PASSWORD_RESET_MINUTES = int(os.getenv("PASSWORD_RESET_MINUTES", "30"))
+    DB_SSL_ENABLED = _truthy(os.getenv(
+        "DB_SSL_ENABLED", "true" if APP_ENV in {"staging", "production"} else "false"
+    ))
+    DB_SSL_CA = os.getenv("DB_SSL_CA")
+    DB_POOL_SIZE = int(os.getenv("DB_POOL_SIZE", "5"))
+    DB_MAX_OVERFLOW = int(os.getenv("DB_MAX_OVERFLOW", "2"))
+    DB_POOL_TIMEOUT = int(os.getenv("DB_POOL_TIMEOUT", "15"))
+    DB_POOL_RECYCLE = int(os.getenv("DB_POOL_RECYCLE", "300"))
+    SMTP_HOST = os.getenv("SMTP_HOST")
+    SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+    SMTP_USER = os.getenv("SMTP_USER")
+    SMTP_PASS = os.getenv("SMTP_PASS")
+    SMTP_FROM = os.getenv("SMTP_FROM")
+    EMAIL_NOTIFICATIONS_ENABLED = _truthy(os.getenv("EMAIL_NOTIFICATIONS_ENABLED", "false"))
+    REDIS_URL = os.getenv("REDIS_URL")
+    CELERY_ENABLED = _truthy(os.getenv("CELERY_ENABLED", "false"))

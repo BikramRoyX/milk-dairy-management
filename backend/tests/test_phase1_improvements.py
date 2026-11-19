@@ -15,8 +15,9 @@ from services.delivery import is_due
     (29, 2, 29, True), (29, 2, 28, False), (31, 4, 30, True),
 ])
 def test_monthly_subscription_clamps_to_last_day(start_day, target_month, target_day, expected):
-    start = date(2024, 1, start_day)
-    target = date(2024, target_month, target_day)
+    year = 2024 if start_day == 29 or target_day != 28 else 2023
+    start = date(year, 1, start_day)
+    target = date(year, target_month, target_day)
     sub = SimpleNamespace(status='ACTIVE', start_date=start, end_date=None, plan_type='MONTHLY')
     assert is_due(sub, target) is expected
 
@@ -37,11 +38,13 @@ def test_payment_creates_a_transaction_and_rejects_overpayment(client, app):
         db.session.commit()
         bill_id = bill.bill_id
     headers = login(client)
-    response = client.post(f'/api/bills/{bill_id}/payment', json={'amount': 40, 'method': 'cash'}, headers=headers)
+    headers['Idempotency-Key'] = 'phase1-payment-1'
+    response = client.post(f'/api/bills/{bill_id}/payment', json={'amount': 40, 'method': 'CASH'}, headers=headers)
     assert response.status_code == 200
     assert response.json['payment_status'] == 'PARTIAL'
     assert len(response.json['payments']) == 1
-    assert client.post(f'/api/bills/{bill_id}/payment', json={'amount': 61}, headers=headers).status_code == 400
+    headers['Idempotency-Key'] = 'phase1-payment-2'
+    assert client.post(f'/api/bills/{bill_id}/payment', json={'amount': 61}, headers=headers).status_code == 409
     bill_response = client.get(f'/api/bills/{bill_id}', headers=headers)
     assert bill_response.status_code == 200
     assert bill_response.json['payments'][0]['amount'] == '40.00'
@@ -65,11 +68,16 @@ def test_delivery_confirmation_and_stock_ledger_are_atomic(client, app):
                                     quantity=2, plan_type='DAILY', start_date=date.today())
         db.session.add(subscription)
         db.session.flush()
+        from services.delivery import qr_expiry
+        day = date.today()
+        expiry = qr_expiry(day)
         delivery = Delivery(sub_id=subscription.sub_id, exec_id=executive.exec_id,
-                            scheduled_date=date.today(), status='PENDING')
+                            scheduled_date=day, status='PENDING', qr_nonce='phase1-test-nonce',
+                            qr_expires_at=expiry)
         db.session.add(delivery)
         db.session.flush()
-        delivery.qr_hash = make_qr_hash(delivery.delivery_id, delivery.sub_id, delivery.scheduled_date)
+        delivery.qr_hash = make_qr_hash(delivery.delivery_id, delivery.sub_id, day,
+                                        delivery.qr_nonce, expiry, customer.user_id)
         delivery_id, payload = delivery.delivery_id, delivery.qr_hash
         product_id = product.product_id
         db.session.commit()

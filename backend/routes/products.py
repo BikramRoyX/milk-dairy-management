@@ -101,8 +101,8 @@ def add():
     data = request.get_json(silent=True) or {}
     fields = _product_fields(data, include_stock=True)
     initial_stock = fields.pop('stock_qty', Decimal('0'))
-    product = Product(**fields, stock_qty=initial_stock,
-                       reorder_level=_decimal(data.get('reorder_level', 0), allow_zero=True))
+    reorder_level = fields.pop('reorder_level', Decimal('0'))
+    product = Product(**fields, stock_qty=initial_stock, reorder_level=reorder_level)
     db.session.add(product)
     db.session.flush()
     if initial_stock > 0:

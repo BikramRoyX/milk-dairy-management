@@ -70,7 +70,7 @@ def _consume_public_limit(bucket_name, limit):
     now = datetime.now(timezone.utc)
     window = timedelta(seconds=current_app.config.get('LOGIN_WINDOW_SECONDS', 900))
 
-    # A transaction advisory lock makes first-use buckets safe under concurrency on PostgreSQL.
+    # PostgreSQL advisory locking is legacy-only; MySQL row locks cover existing buckets.
     if db.engine.dialect.name == 'postgresql':
         lock_id = int.from_bytes(bytes.fromhex(bucket_key[:16]), 'big', signed=True)
         db.session.execute(text('SELECT pg_advisory_xact_lock(:lock_id)'), {'lock_id': lock_id})
@@ -195,20 +195,20 @@ def request_password_reset():
         now = datetime.now(timezone.utc)
         db.session.add(PasswordResetToken(
             user_id=user.user_id, token_hash=token_hash,
-            expires_at=now + timedelta(minutes=current_app.config['PASSWORD_RESET_MINUTES']),
+            expires_at=now + timedelta(minutes=current_app.config.get('PASSWORD_RESET_MINUTES', 30)),
         ))
         db.session.flush()
         try:
             send_email(user.email, 'MilkRoute password reset',
                        f'Use this one-time token to reset your password: {raw_token}\n'
-                       f'It expires in {current_app.config["PASSWORD_RESET_MINUTES"]} minutes.')
+                       f'It expires in {current_app.config.get("PASSWORD_RESET_MINUTES", 30)} minutes.')
         except Exception:
             db.session.rollback()
             current_app.logger.exception('Password reset email delivery failed')
             return jsonify(error='Password reset service is temporarily unavailable'), 503
         record_audit(user.user_id, 'auth.password_reset_requested', 'user', user.user_id)
         db.session.commit()
-    return jsonify(message=GENERIC_RESET_MESSAGE)
+    return jsonify(message=GENERIC_RESET_MESSAGE), 202
 
 
 @bp.post('/password-reset/confirm')
