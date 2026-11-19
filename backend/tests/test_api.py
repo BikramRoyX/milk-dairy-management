@@ -8,6 +8,19 @@ def test_health(client):
     assert response.json == {'status': 'ok'}
 
 
+def test_health_response_includes_configured_cors_origin(client):
+    response = client.options(
+        '/api/auth/register',
+        headers={
+            'Origin': 'http://localhost:5173',
+            'Access-Control-Request-Method': 'POST',
+            'Access-Control-Request-Headers': 'content-type',
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers['Access-Control-Allow-Origin'] == 'http://localhost:5173'
+
+
 def test_readiness_passes_with_application_schema(client):
     response = client.get('/api/health/ready')
     assert response.status_code == 200

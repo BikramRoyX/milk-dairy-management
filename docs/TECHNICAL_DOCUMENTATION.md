@@ -8,7 +8,7 @@
 
 - **Frontend:** React 18, Vite, React Router, Axios, React Hook Form, Chart.js, and Lucide React. Hosted as a static Vite app on Vercel.
 - **API:** Flask application factory in backend/app.py, SQLAlchemy models in backend/models.py, routes under backend/routes, JWT authorization, bcrypt password hashing. Hosted on Render.
-- **Database:** MySQL 8 through PyMySQL for staging/production and CI; SQLite is reserved for fast unit tests. TiDB Cloud Starter can be used for college review as a MySQL-protocol-compatible service, but is not Oracle MySQL 8.
+- **Database:** MySQL 8 through PyMySQL for staging/production and CI; SQLite is reserved for fast unit tests. A MySQL-protocol-compatible TiDB deployment is also supported, but is not Oracle MySQL 8.
 - **Source and CI:** GitHub and GitHub Actions.
 - **AI coding assistance:** Codex.
 - **External service dependencies:** Redis is required only when Celery recurring jobs are enabled. SMTP is required for outbound email. No payment gateway is connected.
@@ -25,7 +25,7 @@ GET /api/health/live is a liveness check. GET /api/health/ready executes SELECT 
 
 Roles are ADMIN, CUSTOMER, and DELIVERY. The API enforces roles and customer record ownership on the server. JWTs expire after eight hours and are checked against revocation and auth-version state. The browser stores access tokens in sessionStorage. This has not received a browser security test; see SECURITY_REVIEW.md.
 
-Demo accounts are synthetic shared credentials intended only for an isolated review database. The demo seed command is explicitly opt-in and refuses production, mismatched demo database URLs, missing schema, or any non-empty application tables.
+The public login page has no shared demo credentials. Customers register their own accounts; administrator and delivery accounts are provisioned by an authorized administrator.
 
 ## Business workflows
 
@@ -45,4 +45,4 @@ The migration baseline currently creates tables from the checked-in model metada
 
 ## Deployment
 
-Vercel uses frontend/ as its project root and VITE_API_URL as the public API base URL. Render uses render.yaml for production or render.demo.yaml for the isolated review service. TiDB/MySQL connection details and certificate must be configured privately. Provider URLs and deployment status are not known from this checkout. See DEPLOYMENT.md.
+Vercel uses frontend/ as its project root and VITE_API_URL as the public API base URL. Render uses render.yaml for production. TiDB/MySQL connection details and certificate must be configured privately. Provider URLs and deployment status are not known from this checkout. See DEPLOYMENT.md.

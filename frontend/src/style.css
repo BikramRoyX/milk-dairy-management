@@ -239,18 +239,6 @@ tbody tr:hover { background: #fbfcfa; }
 .auth-form-wrap h2 { margin: 8px 0 6px; font-family: Manrope, sans-serif; font-size: 28px; letter-spacing: -.055em; }
 .auth-form-wrap > .muted { margin: 0 0 23px; }
 .auth-form { display: flex; flex-direction: column; gap: 13px; }
-.review-demo-panel { margin: 18px 0; border: 1px solid #d9e7da; border-radius: 10px; padding: 13px; background: #f4f8f2; }
-.review-demo-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.review-demo-heading h3 { margin: 4px 0 0; color: #274832; font-size: 14px; }
-.review-demo-badge { border-radius: 20px; padding: 5px 7px; background: #e2eee1; color: #406f49; font-size: 8px; font-weight: 800; letter-spacing: .06em; white-space: nowrap; }
-.review-demo-panel > p { margin: 9px 0 11px; color: #67776a; font-size: 10px; line-height: 1.55; }
-.review-demo-accounts { display: grid; gap: 6px; }
-.review-demo-accounts button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid #e1eae0; border-radius: 7px; padding: 8px 9px; background: #fff; text-align: left; }
-.review-demo-accounts button:hover, .review-demo-accounts button:focus-visible { border-color: #7fa181; outline: 2px solid #a9c5a9; outline-offset: 1px; }
-.review-demo-accounts button > span:first-child { display: grid; min-width: 0; gap: 3px; }
-.review-demo-accounts strong { overflow: hidden; color: #314b37; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
-.review-demo-accounts small { color: #7f8c80; font-size: 9px; }
-.review-demo-use { flex: 0 0 auto; color: #397148; font-size: 9px; font-weight: 800; }
 .auth-submit { width: 100%; justify-content: space-between; margin-top: 5px; padding: 11px 14px; }
 .auth-links { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 16px; }
 .auth-links button { border: 0; padding: 4px 0; background: none; color: var(--green-700); font-size: 10px; font-weight: 600; }

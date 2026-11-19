@@ -1,7 +1,7 @@
 import pytest
 
-from config import (normalize_database_url, validate_production_secrets,
-                    validate_test_database_url)
+from config import (database_settings, normalize_database_url,
+                    validate_production_secrets, validate_test_database_url)
 
 
 def test_production_secret_validation_rejects_missing_and_placeholders():
@@ -70,6 +70,30 @@ def test_test_configuration_uses_test_database_not_database_url(monkeypatch):
 def test_mysql_url_uses_pymysql():
     normalized = normalize_database_url('mysql://user:pass@db.example.test:3306/milkroute', 'development')
     assert normalized.startswith('mysql+pymysql://')
+
+
+def test_migration_database_settings_normalizes_mysql_and_enables_tls(monkeypatch):
+    monkeypatch.setenv('APP_ENV', 'development')
+    monkeypatch.setenv('DB_SSL_ENABLED', 'true')
+    monkeypatch.delenv('DB_SSL_CA', raising=False)
+
+    url, options = database_settings('mysql://user:pass@db.example.test:4000/milkroute_review')
+
+    assert url.startswith('mysql+pymysql://')
+    assert options['pool_pre_ping'] is True
+    assert options['pool_size'] == 5
+    assert options['connect_args']['connect_timeout'] == 10
+    assert isinstance(options['connect_args']['ssl'], __import__('ssl').SSLContext)
+
+
+def test_migration_database_settings_leaves_sqlite_pool_defaults(monkeypatch):
+    monkeypatch.setenv('APP_ENV', 'development')
+    monkeypatch.setenv('DB_SSL_ENABLED', 'false')
+
+    url, options = database_settings('sqlite:///migration_test.db')
+
+    assert url == 'sqlite:///migration_test.db'
+    assert options == {'pool_pre_ping': True}
 
 
 def test_staging_refuses_explicitly_disabled_mysql_tls(monkeypatch):
