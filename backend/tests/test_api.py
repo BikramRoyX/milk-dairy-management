@@ -8,6 +8,27 @@ def test_health(client):
     assert response.json == {'status': 'ok'}
 
 
+def test_readiness_passes_with_application_schema(client):
+    response = client.get('/api/health/ready')
+    assert response.status_code == 200
+    assert response.json == {
+        'status': 'ok',
+        'checks': {'database': 'ok', 'schema': 'ok'},
+    }
+
+
+def test_readiness_requires_application_schema(client, app):
+    with app.app_context():
+        db.drop_all()
+
+    response = client.get('/api/health/ready')
+    assert response.status_code == 503
+    assert response.json == {
+        'status': 'unavailable',
+        'checks': {'database': 'ok', 'schema': 'unavailable'},
+    }
+
+
 def test_customer_registration_and_login(client):
     response = client.post('/api/auth/register', json={
         'name': 'Test Customer',

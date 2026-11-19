@@ -8,10 +8,9 @@ Status updated 2026-11-19. These issues remain release-relevant; no deployment o
 | **High** | MySQL migration and transaction behavior have not run against MySQL 8 or TiDB. | Run the MySQL CI job and validate migration, constraints, rollback, concurrency, and data types against a disposable database. |
 | **High** | The existing Alembic root revision was converted from PostgreSQL to MySQL in source. It only supports a new empty schema. | Never point it at an existing database. Existing PostgreSQL/MySQL data needs a backed-up, rehearsed export/import plan. |
 | **High** | TiDB Cloud Starter is MySQL-protocol-compatible, but not the MySQL 8 product specified by the synopsis. | Confirm with the academic supervisor that TiDB is acceptable, or use a real MySQL 8 instance for review. |
-| **High** | Render and TiDB are not connected; no service URLs, database credentials, or CA certificate are configured here. | Add secrets privately in Render, run the migration on an empty review database, then verify readiness and the three role workflows. |
-| **High** | The current npm audit result is not known for the Chart.js lockfile. A previous user-reported audit found 17 vulnerabilities, and this environment cannot reach the npm registry. | Run `npm.cmd ci`, `npm.cmd audit --offline=false`, and `npm.cmd run build` in a network-enabled environment/CI. Do not claim a clean audit until verified. |
+| **High** | Render/TiDB configuration and application schema are not independently verified. | Owner-reported Render health showed database connectivity only; apply/verify the baseline on the empty review database and confirm the deployed schema-aware readiness response. |
 | **High** | Celery recurring tasks and SMTP notifications are code/configuration only. | Configure Redis and a single Celery worker/beat process; configure SMTP and verify delivery. They are disabled by default. |
-| **High** | No staging deployment, browser-based end-to-end run, backup/restore drill, or production health check is verified. | Deploy and test isolated staging first; record actual URLs, health responses, and restore evidence. |
+| **High** | No end-to-end staging run, backup/restore drill, or current deployed-commit health check is verified. | Deploy the reviewed feature commit to isolated staging, test the three roles, and record backup/restore and health evidence. |
 | **Medium** | Registration does not verify email ownership. | Add an expiring verification flow if public accounts will be used beyond a supervised review. |
 | **Medium** | Password reset email failure can distinguish a known account from an unknown one when SMTP is enabled. | Normalize the public response while retaining internal delivery diagnostics. |
 | **Medium** | JWT is stored in `sessionStorage`; no content security policy was verified. | Review browser token exposure and configure suitable security headers before real-user production use. |
@@ -24,3 +23,4 @@ Status updated 2026-11-19. These issues remain release-relevant; no deployment o
 - No user upload endpoint is present; upload validation is currently out of scope.
 - Payment records represent manually received payments; no payment gateway is connected.
 - The initial migration is for a brand-new empty MySQL database only. It is not a PostgreSQL-to-MySQL converter.
+- Frontend `npm audit` currently reports zero vulnerabilities and the Vite production build passes locally; GitHub Actions must still validate the pushed lockfile on CI.

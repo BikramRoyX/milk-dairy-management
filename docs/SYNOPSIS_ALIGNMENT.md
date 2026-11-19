@@ -6,8 +6,8 @@ Official project title: **Milk Dairy Management and Home Delivery System**. Appl
 
 | Synopsis item | Update | Validation status |
 |---|---|---|
-| MySQL 8 | Switched the SQLAlchemy production configuration and Alembic empty-schema baseline to MySQL/PyMySQL. Added MySQL 8 CI configuration and retained SQLite for fast unit tests. | Source changed; MySQL 8 migration/integration must pass CI. TiDB staging runtime not yet connected. |
-| Chart.js | Replaced Recharts components and dependencies with Chart.js 4 and `react-chartjs-2`; charts still consume live analytics API responses and preserve no-data states. | Source and lockfile changed; production build must pass. |
+| MySQL 8 | Switched the SQLAlchemy production configuration and Alembic empty-schema baseline to MySQL/PyMySQL. Added MySQL 8 CI configuration and retained SQLite for fast unit tests. | Local SQLite suite passes; MySQL 8 migration/integration still needs CI and disposable DB validation. TiDB runtime not independently verified. |
+| Chart.js | Replaced Recharts components and dependencies with Chart.js 4 and `react-chartjs-2`; charts still consume live analytics API responses and preserve no-data states. | Frontend production build and dependency audit pass locally. |
 | Redis/Celery scheduling | Added Celery worker/beat configuration and idempotent daily delivery and previous-month billing tasks, scheduled in Asia/Kolkata. Redis is an explicit opt-in; readiness checks Redis when enabled. | Source changed; no Redis broker/worker is configured in Render, so automatic jobs are not active yet. |
 | Automated email | Existing SMTP notification delivery is retained. Added startup validation when email notifications are enabled and deployment settings/examples for SMTP. | Feature requires private SMTP credentials and a successful delivery test. No mail provider is configured here. |
 
