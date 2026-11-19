@@ -8,7 +8,7 @@ if os.getenv('APP_ENV', 'development').lower() != 'production':
 
 from flask import Flask, jsonify
 from flask_cors import CORS
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
 
 class JsonLogFormatter(logging.Formatter):
@@ -83,10 +83,21 @@ def create_app(config_object=Config):
 
     @app.get('/api/health/ready')
     def health_ready():
-        checks = {'database': 'ok'}
+        checks = {}
         try:
             db.session.execute(text('SELECT 1'))
             db.session.rollback()
+            checks['database'] = 'ok'
+            present_tables = set(inspect(db.engine).get_table_names())
+            expected_tables = set(db.metadata.tables)
+            missing_tables = expected_tables - present_tables
+            if missing_tables:
+                app.logger.error('Readiness check failed: database schema is incomplete (%s tables missing)',
+                                 len(missing_tables))
+                return jsonify(status='unavailable', checks={
+                    **checks, 'schema': 'unavailable',
+                }), 503
+            checks['schema'] = 'ok'
         except Exception:
             app.logger.exception('Readiness check failed: database')
             db.session.rollback()

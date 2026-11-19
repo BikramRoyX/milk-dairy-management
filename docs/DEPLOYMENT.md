@@ -53,7 +53,7 @@ Optional services:
 
   The daily task creates tomorrow's delivery schedule at 22:00 Asia/Kolkata. Monthly billing runs on the first day at 01:15 Asia/Kolkata for the prior month. Schedule/invoice uniqueness constraints make retries safe. Do not run multiple beat schedulers for the same environment. A web service alone does not execute these tasks. Confirm the worker is running and inspect its task logs before claiming automation is live.
 
-The backend readiness endpoint checks the MySQL database and, when Celery is enabled, the Redis broker. `/api/health/live` is process liveness only; `/api/health/ready` must return HTTP 200 before the frontend is pointed at the API.
+The backend readiness endpoint checks MySQL connectivity, expected application tables, and (when Celery is enabled) the Redis broker. `/api/health/live` is process liveness only; `/api/health/ready` must return HTTP 200 with database/schema checks `ok` before the frontend is pointed at the API. A database that answers `SELECT 1` but has not been migrated now returns HTTP 503.
 
 ## Migrations
 
@@ -70,7 +70,7 @@ python scripts/validate_mysql_schema.py
 flask --app app db check
 ~~~
 
-Do not run these commands against a live customer database until a separate backup, migration and recovery plan has been reviewed and approved. Existing Supabase PostgreSQL data needs an explicit export/import project; changing the URL is not data migration.
+Do not run these commands against a live customer database until a separate backup, migration and recovery plan has been reviewed and approved. Existing data from any database engine requires an explicit export/import project; changing the URL is not data migration.
 
 ## Vercel frontend
 

@@ -1,34 +1,27 @@
 # Milkroute Live Deployment Gaps
 
-> **Superseded status (2026-11-19):** This report reflects the earlier PostgreSQL/Supabase configuration. The active plan is MySQL 8 with optional TiDB for review; see `DEPLOYMENT.md`, `TEST_REPORT.md`, and `STAGING_VERIFICATION.md` for current state.
+**Checked:** 2026-11-19
+**Decision:** Not verified as production-ready.
 
-**Status date:** 2026-11-18
-**Decision:** Not ready for real-user traffic.
+## Owner-supplied provider details
 
-## Code and Git
+- Vercel frontend: `https://milk-dairy-management-xi.vercel.app/`.
+- Render API: `https://milk-dairy-management-72ik.onrender.com`.
+- Database: TiDB Cloud Starter, MySQL-compatible, with the owner selecting `milkroute_review`.
+- Owner reported a previous `/api/health/ready` response with `database: ok`. This confirms database connectivity only and predates the schema-aware readiness update in the current branch.
 
-- Actual local clone: branch `copilot/functional-dairyflow-app`, HEAD `45056c3`.
-- Working tree contains existing user changes plus the latest local edits. No commit or push has been made.
-- Runtime stack is configured for GitHub, Vercel, Render, and Supabase PostgreSQL. Redis, Celery, and Sentry were removed from the app/runtime configuration.
+## Gaps to close
 
-## Provider setup still required
+1. **Code deployment:** Changes in this checkout are on `copilot/functional-dairyflow-app` and are not yet verified on GitHub Actions or in deployed Render/Vercel commit IDs.
+2. **Database schema:** No migration was executed from this checkout. Apply `20261118_0001` only after confirming the review database is empty; verify its tables and migration revision.
+3. **Readiness:** After deploying the new schema-aware route, expect `/api/health/ready` to return 503 until all model tables exist; after migration it should return 200 with database and schema checks `ok`.
+4. **Full-stack workflows:** No current browser E2E run for Admin, Customer, and Delivery roles has been recorded.
+5. **Operations:** Redis/Celery jobs, SMTP email, database backup/restore, and uptime/error monitoring are not verified as provisioned services.
+6. **Security:** A TiDB password and Render Deploy Hook were exposed earlier in chat. Rotate both; never share the replacements or add them to Git.
 
-- **Vercel:** owner-supplied site `https://milk-dairy-management-xi.vercel.app/` is not verified here. Set `VITE_API_URL` to the actual Render API origin plus `/api`; redeploy after changes.
-- **Render:** `render.yaml` and `render.demo.yaml` are templates. No Render service URL/deployment exists in this evidence. Configure encrypted database and signing secrets plus the exact frontend origin.
-- **Supabase:** no project connection is configured. Create an isolated review database, validate the baseline on a disposable PostgreSQL database first, then apply to the new review schema.
-- **GitHub Actions:** workflow execution is not available from the current local checks. Push the feature branch and review every job result.
+## Provider variables to confirm privately
 
-## Application gaps
+- Render: `APP_ENV=production`, TiDB `DATABASE_URL` with PyMySQL and TLS/CA, unique `JWT_SECRET_KEY` and `QR_SECRET` (32+ characters), and exact `FRONTEND_ORIGIN=https://milk-dairy-management-xi.vercel.app`.
+- Vercel: `VITE_API_URL=https://milk-dairy-management-72ik.onrender.com/api`, then redeploy.
 
-- Backend test suite is blocked before collection because `python-dotenv` is missing; dependency installation was not completed.
-- Vite build is blocked in this Codex process by esbuild `spawn EPERM`.
-- No disposable PostgreSQL service was available, so migrations and integration/concurrency tests did not run.
-- The supplied npm audit result reports 11 high findings; rerun audit after resolving toolchain advisories.
-- Automatic recurring scheduling is not configured. Admins can generate deliveries from the dashboard or run one-shot commands; no scheduler service is included.
-- Password-reset email and outbound email notifications require SMTP settings, currently disabled. Public password recovery is not fully provisioned for live users.
-- Payment recording is manual only; there is no online payment gateway.
-- No staging role E2E, backup/restore drill, or live health check has been verified.
-
-## Next steps
-
-Run CI from GitHub, fix all failures, complete PostgreSQL validation in CI, configure isolated Render/Supabase/Vercel staging, and verify all roles and recovery paths. Do not represent the app as production-ready until this evidence exists.
+Do not claim production readiness until CI, the review migration/schema, all role workflows, deployed health, and recovery evidence have been confirmed.

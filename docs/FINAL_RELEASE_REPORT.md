@@ -1,42 +1,42 @@
 # Milkroute Final Release Report
 
-> **Superseded status (2026-11-19):** This report was written for the earlier PostgreSQL/Supabase plan. Current MySQL/TiDB verification and blockers are in `TEST_REPORT.md`, `STAGING_VERIFICATION.md`, and `KNOWN_ISSUES.md`. No push or deployment has occurred.
-
 **Official project title:** Milk Dairy Management and Home Delivery System
 **Application brand:** Milkroute
 **Review date:** 2026-11-19
-**Release decision:** **NO-GO — no live deployment or end-to-end runtime verification is available.**
+**Release decision:** **NO-GO for real-user production.** Local frontend and SQLite gates pass; database, deployed staging, and recovery evidence remain open.
 
-## Repository state
+## Repository and deployment
 
-Inspected the actual clone at `C:\Users\QC1-Pc\milk-dairy-management`. Branch: `copilot/functional-dairyflow-app`; HEAD before current edits: `8a6f21b` (`Prepare Milkroute Supabase deployment`). The active synopsis-aligned direction is MySQL 8, Chart.js, and optional Redis/Celery and SMTP configuration. TiDB may be used for a review database only if its MySQL compatibility is accepted by the supervisor.
+Changes are being prepared on `copilot/functional-dairyflow-app`, based on `e14bf85`. The branch has not yet been pushed with this pass's changes; do not treat owner-reported URLs as evidence that this code is deployed. The owner supplied Vercel `https://milk-dairy-management-xi.vercel.app/`, Render `https://milk-dairy-management-72ik.onrender.com`, and a TiDB Cloud Starter MySQL-compatible review database named `milkroute_review`. A prior owner-reported Render response showed DB connectivity, but did not verify the current code or application schema.
 
-No commit, push, merge, provider configuration, or deployment was performed. The supplied Vercel URL has not been checked from this environment; no Render or Supabase connection details were available.
+## Local validation
 
-## Validation evidence
-
-- Backend source syntax: **passed** for 48 Python files.
-- `git diff --check`: **passed** (Git emitted line-ending notices only).
-- Backend SQLite tests: **81 passed, 4 skipped** using the user's `.venv`; four MySQL integration tests skipped because no test DB was configured.
-- `python backend/scripts/validate_migrations.py`: **passed**; one root, `20261118_0001`.
-- Frontend `npm run build`: **blocked** loading Vite config because esbuild child process returned `spawn EPERM`.
-- MySQL/TiDB migration, model, transaction, and concurrency validation: **not run**; no disposable MySQL endpoint is available.
-- GitHub Actions, browser E2E, staging, backup/restore, and production health checks: **not run**.
-- The latest npm audit output supplied by the owner reported 11 high findings; no fresh audit was available during this pass.
+- Backend SQLite tests: **83 passed, 4 skipped**; skips require a MySQL test DB.
+- Python source syntax compilation: **passed**.
+- Alembic revision graph: **passed (static)**; one root `20261118_0001`; migration not run.
+- Frontend clean install: **passed**, 131 packages installed.
+- Frontend dependency audit: **passed**, 0 vulnerabilities.
+- Frontend production build: **passed** on Vite 8.3.8; chart and QR chunks are split and below 500 kB.
+- GitHub Actions, MySQL/TiDB migration/integration, browser E2E, backup/restore, and current live health: **not verified**.
 
 ## Feature classification
 
-| Feature | Status | Evidence limit |
+| Area | Status | Evidence |
 |---|---|---|
-| React public site, registration, login, role dashboards | Implemented but not fully tested | Source exists; frontend build and browser flows did not run here. |
-| Flask role-protected APIs and core dairy workflows | Implemented but not fully tested | SQLite test suite passes; no real MySQL or staging E2E tests have run. |
-| MySQL configuration and Alembic baseline | Implemented but not fully tested | Migration graph is valid; no database migration was executed. |
-| Delivery schedule generation | Implemented but not fully tested | SQLite tests pass; recurring Celery execution requires configured Redis/worker. |
-| Demo seed and reviewer accounts | Implemented but not fully tested | Seed safety checks exist; no staging DB or login check. |
-| Online payment collection | Not implemented | Payment endpoint records manually received payments only; no gateway. |
-| Automatic recurring background jobs | Implemented but not fully tested | Celery tasks exist but remain disabled without Redis and a running worker/beat process. |
-| Live GitHub/Vercel/Render/TiDB connection | Not implemented/verified | No provider deployment/configuration occurred. |
+| Frontend production install/audit/build | Implemented and locally tested | Install, audit, and Vite production build passed in this checkout. |
+| Backend API and SQLite workflows | Implemented and locally tested | 83 tests passed; 4 MySQL integration cases skipped. |
+| MySQL/TiDB schema migration | Implemented but not fully tested | Static revision graph passes; no disposable database migration was run. Baseline requires an empty DB. |
+| Admin, Customer, Delivery full-stack E2E | Implemented but not fully tested | No deployed browser E2E evidence for this commit. |
+| Automatic recurring scheduler and SMTP | Not verified as active | Redis/Celery and SMTP remain opt-in and require separate provider configuration and execution checks. |
+| Online payment collection | Not implemented | Payment entry records manually received payments; no gateway is configured. |
+| Live production readiness | Not achieved | Requires CI, disposable MySQL/TiDB validation, staging role workflows, secrets rotation, and restore evidence. |
 
-## Release gate
+## Release blockers
 
-Keep production traffic on hold. Push the feature branch, pass SQLite and disposable MySQL CI, complete the frontend install/build, deploy isolated staging, and run three-role browser workflows against synthetic data. Verify provider health, backup/restore, and actual deployed URLs before any production release.
+1. Run GitHub Actions for the final pushed feature commit; resolve every failed job.
+2. Apply the baseline only to an empty review database and verify schema plus business transactions.
+3. Deploy that commit to review staging and test all three roles end-to-end.
+4. Rotate the TiDB password and Render deploy hook previously exposed in chat.
+5. Verify backups and rehearse a restore into a disposable database.
+
+Do not merge to `main` or make a production release without explicit approval. See `TEST_REPORT.md`, `STAGING_VERIFICATION.md`, `SECURITY_REVIEW.md`, and `KNOWN_ISSUES.md`.

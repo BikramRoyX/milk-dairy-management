@@ -4,11 +4,21 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('/node_modules/recharts/')) return 'charts';
-          if (id.includes('/node_modules/html5-qrcode/')) return 'qr-scanner';
+        codeSplitting: {
+          groups: [
+            {
+              name: 'charts',
+              test: /[\\/]node_modules[\\/](?:chart\.js|react-chartjs-2|@kurkle)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'qr-scanner',
+              test: /[\\/]node_modules[\\/]html5-qrcode[\\/]/,
+              priority: 20,
+            },
+          ],
         },
       },
     },
