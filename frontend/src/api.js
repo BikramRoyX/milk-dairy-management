@@ -27,7 +27,10 @@ apiClient.interceptors.response.use(
     const validationMessage = validation && typeof validation === 'object'
       ? Object.entries(validation).map(([field, messages]) => `${field}: ${Array.isArray(messages) ? messages.join(', ') : messages}`).join('; ')
       : '';
-    const message = payload?.error || payload?.message || validationMessage || error.message || 'The request could not be completed.';
+    const message = payload?.error || payload?.message || validationMessage
+      || (!error.response
+        ? 'Network error: the API could not be reached. Check the API URL and CORS configuration.'
+        : error.message || 'The request could not be completed.');
     const apiError = new Error(message);
     apiError.status = status;
     return Promise.reject(apiError);

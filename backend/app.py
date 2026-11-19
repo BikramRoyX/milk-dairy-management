@@ -41,7 +41,12 @@ def create_app(config_object=Config):
             'TEST_DATABASE_URL', 'sqlite:///:memory:')
         validate_test_database_url(app.config['SQLALCHEMY_DATABASE_URI'])
     validate_runtime_config(app.config)
-    CORS(app, origins=[app.config['FRONTEND_ORIGIN']])
+    cors_origins = [
+        origin.strip().rstrip('/')
+        for origin in str(app.config['FRONTEND_ORIGIN']).split(',')
+        if origin.strip()
+    ]
+    CORS(app, origins=cors_origins)
     from sqlalchemy.engine import make_url
     database_url = make_url(app.config['SQLALCHEMY_DATABASE_URI'])
     if database_url.get_backend_name() == 'mysql':

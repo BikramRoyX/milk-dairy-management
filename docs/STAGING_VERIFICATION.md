@@ -7,7 +7,7 @@
 
 - Frontend: `https://milk-dairy-management-xi.vercel.app/`.
 - API: `https://milk-dairy-management-72ik.onrender.com`.
-- TiDB Cloud Starter MySQL-compatible review database: `milkroute_review`.
+- TiDB Cloud Starter MySQL-compatible staging database; schema and real-user workflows are not verified.
 - Owner previously received a ready response reporting database `ok`. This result predates the current schema-aware readiness route and does not verify application tables.
 
 ## Verification matrix
@@ -26,7 +26,7 @@
 ## Required staging proof
 
 1. Push and deploy the reviewed feature-branch commit; record GitHub, Render, and Vercel commit IDs.
-2. Apply `20261118_0001` only to the confirmed empty `milkroute_review` database; verify application tables and the Alembic revision.
+2. Apply `20261118_0001` only to a confirmed empty staging database; verify application tables and the Alembic revision.
 3. Confirm `/api/health/ready` returns HTTP 200 with both database and schema checks `ok` after migration.
-4. Confirm Vercel `VITE_API_URL` and Render CORS, then run Admin, Customer, and Delivery workflows with synthetic review accounts.
+4. Confirm Vercel `VITE_API_URL` and Render CORS, test customer self-registration, and verify Admin and Delivery roles with accounts provisioned by an authorized administrator.
 5. Rotate previously exposed credentials and record a database backup/restore rehearsal.
