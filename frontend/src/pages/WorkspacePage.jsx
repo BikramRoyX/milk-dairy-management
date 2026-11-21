@@ -397,6 +397,12 @@ function ProductsPage({ role }) {
     pendingRef.current.add(product.product_id); setPendingItems((all) => ({ ...all, [product.product_id]: true }));
     try {
       const dates = planDates[product.product_id] || {};
+      if (dates.start_date && dates.start_date < businessToday()) {
+        show('Choose a subscription start date from today onward.', 'error'); return;
+      }
+      if (dates.end_date && dates.start_date && dates.end_date < dates.start_date) {
+        show('The subscription end date must be on or after its start date.', 'error'); return;
+      }
       await api.post('/subscriptions/', { product_id: product.product_id, quantity: amount,
         plan_type: planChoices[product.product_id] || 'DAILY', ...(dates.start_date ? { start_date: dates.start_date } : {}),
         ...(dates.end_date ? { end_date: dates.end_date } : {}) });
@@ -430,15 +436,25 @@ function ProductsPage({ role }) {
         {!isAdmin && <label className="catalog-delivery-date"><CalendarDays size={16} aria-hidden="true" /><span>One-time order delivery date</span><input type="date" min={offsetBusinessDate(1)} max={offsetBusinessDate(60)} value={deliveryDate} onChange={(event) => setDeliveryDate(event.target.value)} /></label>}
       </div>
       {resource.loading ? <Spinner /> : resource.error ? <ErrorState message={resource.error === 'Internal server error' ? 'The catalogue service could not read its database. Try again, or contact your dairy administrator to verify the database migration.' : resource.error} onRetry={resource.refresh} /> : visibleProducts.length ? <div className="catalog-grid">
-        {visibleProducts.map((product, index) => {
+      {visibleProducts.map((product, index) => {
           const available = product.available !== false && product.is_active !== false;
+          const selectedQuantity = Number(quantity[product.product_id] ?? 1);
+          const planType = planChoices[product.product_id] || 'DAILY';
+          const planStart = planDates[product.product_id]?.start_date || businessToday();
+          const planEnd = planDates[product.product_id]?.end_date || '';
+          const perDelivery = Number(product.price_per_unit) * selectedQuantity;
           return <article className="catalog-card" key={product.product_id} style={{ '--card-index': index }}>
             <div className={`catalog-art catalog-art-${index % 4}`}><ProductImage product={product} className="catalog-product-icon" /><span className={`catalog-availability ${available ? '' : 'catalog-sold-out'}`}><i />{available ? 'Fresh & available' : 'Currently unavailable'}</span></div>
             <div className="catalog-card-body"><div className="catalog-card-heading"><div><span className="catalog-category-label">{product.category || 'Dairy'}</span><h2>{product.name}</h2></div><span className="catalog-unit">per {product.unit}</span></div>
-              {product.description && <p className="catalog-description">{product.description}</p>}
+              <p className="catalog-description">{product.description || 'Product details are available from the dairy team.'}</p>
               <div className="catalog-price-row"><strong>{money(product.price_per_unit)}</strong><span>per {product.unit}</span><span className="catalog-stock">{available ? (product.stock_qty != null ? `${product.stock_qty} ${product.unit} in stock` : 'Available now') : 'Restocking soon'}</span></div>
               <label className="catalog-quantity">Quantity <span><input type="number" min="0.01" step="0.01" aria-label={`Quantity of ${product.name}`} value={quantity[product.product_id] ?? 1} onChange={(event) => setQuantity((all) => ({ ...all, [product.product_id]: event.target.value }))} /> {product.unit}</span></label>
               <label className="catalog-plan">Recurring delivery <select aria-label={`Subscription frequency for ${product.name}`} value={planChoices[product.product_id] || 'DAILY'} onChange={(event) => setPlanChoices((all) => ({ ...all, [product.product_id]: event.target.value }))}><option value="DAILY">Every day</option><option value="WEEKLY">Weekly</option><option value="MONTHLY">Monthly</option></select></label>
+              <div className="catalog-plan-dates">
+                <label>Starts<input type="date" min={businessToday()} value={planDates[product.product_id]?.start_date || ''} onChange={(event) => setPlanDates((all) => ({ ...all, [product.product_id]: { ...all[product.product_id], start_date: event.target.value } }))} aria-label={`Subscription start date for ${product.name}`} /></label>
+                <label>Ends (optional)<input type="date" min={planStart} value={planEnd} onChange={(event) => setPlanDates((all) => ({ ...all, [product.product_id]: { ...all[product.product_id], end_date: event.target.value } }))} aria-label={`Subscription end date for ${product.name}`} /></label>
+              </div>
+              <div className="subscription-preview" aria-live="polite"><span>{planType === 'DAILY' ? 'Daily' : planType === 'WEEKLY' ? 'Weekly' : 'Monthly'} delivery</span><strong>{Number.isFinite(perDelivery) && perDelivery > 0 ? `${money(perDelivery)} per delivery` : 'Enter a valid quantity'}</strong><small>{Number.isFinite(selectedQuantity) && selectedQuantity > 0 ? `${selectedQuantity} ${product.unit} · starts ${formatDate(planStart)}${planEnd ? ` · ends ${formatDate(planEnd)}` : ''}` : 'Quantity must be greater than zero'}</small></div>
               <div className="catalog-actions"><Button variant="outline" disabled={!available || pendingItems[product.product_id]} onClick={() => addToCart(product)}><ShoppingCart size={16} />Add to cart</Button><Button disabled={!available || pendingItems[product.product_id]} onClick={() => subscribe(product)}><CalendarDays size={16} />{pendingItems[product.product_id] ? 'Please wait…' : 'Subscribe'}</Button></div>
             </div>
           </article>;
@@ -589,9 +605,11 @@ function SubscriptionsPage({ role }) {
   const { show, toast } = useNotice();
   const columns = [
     { key: 'sub_id', label: 'Plan' }, ...(isAdmin ? [{ key: 'customer_name', label: 'Customer' }] : []),
-    { key: 'product', label: 'Product' }, { key: 'quantity', label: 'Qty / day' },
-    { key: 'unit_price', label: 'Rate', render: (row) => money(row.unit_price) },
+    { key: 'product', label: 'Product' }, { key: 'quantity', label: 'Qty / delivery' },
+    { key: 'unit_price', label: 'Rate / unit', render: (row) => money(row.unit_price) },
+    { key: 'delivery_amount', label: 'Per delivery', searchable: false, render: (row) => money(Number(row.quantity) * Number(row.unit_price)) },
     { key: 'plan_type', label: 'Frequency' }, { key: 'start_date', label: 'Starts', render: (row) => formatDate(row.start_date) },
+    { key: 'end_date', label: 'Ends', render: (row) => formatDate(row.end_date) },
     { key: 'status', label: 'Status', render: (row) => <StatusBadge value={row.status} /> },
     { key: 'actions', label: 'Manage', searchable: false, render: (row) => isAdmin ? <AdminSubscriptionActions row={row} refresh={resource.refresh} show={show} /> : <SubscriptionActions row={row} refresh={resource.refresh} show={show} /> },
   ];

@@ -680,6 +680,13 @@ tbody tr:hover { background: #fbfcfa; }
 .catalog-quantity > span { display: flex; align-items: center; gap: 6px; color: #89948c; font-size: 9px; }
 .catalog-quantity input { width: 74px; height: 32px; border: 1px solid #e1e7e0; border-radius: 7px; padding: 0 8px; color: #2b3c30; background: #fff; font-size: 11px; }
 .catalog-plan select { width: 145px; height: 32px; border: 1px solid #e1e7e0; border-radius: 7px; padding: 0 8px; color: #46574a; background: #fff; font-size: 10px; }
+.catalog-plan-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.catalog-plan-dates label { display: grid; min-width: 0; gap: 5px; color: #65736a; font-size: 9px; font-weight: 600; }
+.catalog-plan-dates input { width: 100%; min-width: 0; height: 32px; border: 1px solid #e1e7e0; border-radius: 7px; padding: 0 7px; color: #46574a; background: #fff; font: inherit; font-size: 9px; }
+.subscription-preview { display: grid; gap: 3px; margin-top: 11px; border: 1px solid #e5eee4; border-radius: 8px; padding: 9px 10px; background: #f7faf6; }
+.subscription-preview > span { color: #6f8172; font-size: 9px; font-weight: 700; }
+.subscription-preview > strong { color: #28563a; font-size: 12px; }
+.subscription-preview > small { color: #849087; font-size: 9px; line-height: 1.45; }
 .catalog-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
 .catalog-actions .button { min-width: 0; min-height: 38px; padding: 8px; font-size: 10px; }
 .catalog-trust-note { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 17px 0 0; color: #87948b; font-size: 10px; }
