@@ -12,8 +12,8 @@ export function AuthProvider({ children }) {
     window.addEventListener('dairyflow:session-expired', expireSession);
     return () => window.removeEventListener('dairyflow:session-expired', expireSession);
   }, []);
-  const login = useCallback(async (email, password) => {
-    const result = await api.post('/auth/login', { email, password });
+  const login = useCallback(async (email, password, portal) => {
+    const result = await api.post('/auth/login', { email, password, portal });
     sessionStorage.setItem('token', result.access_token);
     sessionStorage.setItem('user', JSON.stringify(result.user));
     setUser(result.user);
@@ -23,6 +23,8 @@ export function AuthProvider({ children }) {
     try { if (sessionStorage.getItem('token')) await api.post('/auth/logout', {}); } finally {
       sessionStorage.removeItem('token');
       sessionStorage.removeItem('user');
+      sessionStorage.removeItem('milkroute-cart');
+      sessionStorage.removeItem('milkroute-cart-order-key');
       setUser(null);
     }
   }, []);

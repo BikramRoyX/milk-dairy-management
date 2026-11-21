@@ -7,7 +7,7 @@ Base path: `/api`. JSON endpoints use `Content-Type: application/json`. Protecte
 | Method | Path | Access | Request / result |
 |---|---|---|---|
 | POST | `/auth/register` | Public | `{name,email,password,phone,address,area}`; creates a customer and default address. |
-| POST | `/auth/login` | Public, rate limited | `{email,password}`; returns access token and user. |
+| POST | `/auth/login` | Public, rate limited | `{email,password,portal?}`; optional `portal` is `ADMIN`, `CUSTOMER`, or `DELIVERY` and must match the account role. Returns access token and user only for matching credentials/portal. Omitting `portal` preserves API-client compatibility. |
 | POST | `/auth/logout` | Any signed-in role | Revokes current JWT; later use is rejected. |
 | POST | `/auth/password-reset/request` | Public | `{email}`; generic response prevents account enumeration. Sends one-time token only when SMTP is configured. |
 | POST | `/auth/password-reset/confirm` | Public | `{token,password}`; consumes unexpired reset token and invalidates existing JWTs. |
@@ -38,25 +38,28 @@ Base path: `/api`. JSON endpoints use `Content-Type: application/json`. Protecte
 | GET | `/products/categories` | Public | Available category names. |
 | GET | `/products/{product_id}` | Public | Active product details. |
 | GET | `/products/all` | ADMIN | Includes inactive products. |
-| POST | `/products` | ADMIN | Creates `{name,price_per_unit,unit,category,stock_qty?,reorder_level?}`. Initial stock is ledgered. |
-| PUT | `/products/{product_id}` | ADMIN | Updates core product fields; use inventory endpoints for stock. |
+| GET | `/products/manage` | ADMIN | Paginated product management list; supports `page`, `per_page` (maximum 100), and `q` across product name/category. |
+| POST | `/products` | ADMIN | Creates `{name,description?,image_url?,price_per_unit,unit,category,stock_qty?,reorder_level?}`. `image_url` must be a public HTTPS URL or a safe local `/products/...` asset path; initial stock is ledgered. |
+| PUT | `/products/{product_id}` | ADMIN | Updates product details including description and image URL; use inventory endpoints for stock. |
 | PATCH | `/products/{product_id}` | ADMIN | Partial product update; supports `is_active`. |
 | DELETE | `/products/{product_id}` | ADMIN | Deactivates product. |
 | POST | `/orders` | CUSTOMER | Requires `Idempotency-Key`; `{items:[{product_id,quantity}],address_id?}`. Prices, totals, and stock deductions are server-side and transactional. |
-| GET | `/orders/mine` | CUSTOMER | Own order history, paginated. |
+| GET | `/orders/mine` | CUSTOMER | Own order history, paginated; supports `q` and `status` filters. |
 | GET | `/orders/{order_id}` | CUSTOMER owner / ADMIN | Order details; customer ownership is checked server-side. |
-| GET | `/orders` | ADMIN | All orders, paginated. |
-| PATCH | `/orders/{order_id}/status` | ADMIN | `{status:"FULFILLED"|"CANCELLED"}`; cancellation reverses stock once. |
+| GET | `/orders` | ADMIN | All orders, paginated; supports customer/status/order ID `q` and `status` filters. |
+| PATCH | `/orders/{order_id}/status` | ADMIN; owning CUSTOMER may cancel own future order | `{status:"FULFILLED"|"CANCELLED"}`; only admins can fulfill. Customer cancellation is allowed only before the scheduled delivery date and when no order line has been delivered; cancellation skips pending deliveries and reverses stock once. |
+
+Order responses include `assignment_status` (`ASSIGNED` or `AWAITING_ASSIGNMENT`). If no active executive covers the selected delivery area, checkout still records the order and notifies the customer/admin that assignment is pending; an administrator must assign the delivery before the route can be completed.
 | POST | `/subscriptions` | CUSTOMER | `{product_id,quantity,plan_type,start_date?,end_date?}`; plan is `DAILY`, `WEEKLY`, or `MONTHLY`. |
-| GET | `/subscriptions/mine` | CUSTOMER | Own subscriptions. |
-| GET | `/subscriptions/all` | ADMIN | Up to 500 subscriptions. |
+| GET | `/subscriptions/mine` | CUSTOMER | Own subscriptions, paginated; supports product/status `q` and `status` filters; includes status counts. |
+| GET | `/subscriptions/all` | ADMIN | All subscriptions, paginated; supports customer/product/status `q` and `status` filters. |
 | PATCH | `/subscriptions/{sub_id}` | Owner / ADMIN | Updates quantity, plan, end date; only ADMIN may change `unit_price`. |
 | PATCH | `/subscriptions/{sub_id}/pause` | Owner / ADMIN | Pauses ACTIVE subscription and invalidates already generated pending deliveries from the business date onward. |
 | PATCH | `/subscriptions/{sub_id}/resume` | Owner / ADMIN | Resumes PAUSED subscription. |
 | PATCH | `/subscriptions/{sub_id}/cancel` | Owner / ADMIN | Cancels ACTIVE or PAUSED subscription. |
 | POST | `/subscriptions/{sub_id}/skip` | Owner | `{date,reason?}`; skips one scheduled date. |
 
-Daily schedule generation is available to admins through `POST /deliveries/generate`, as a one-shot command (`python tasks.py schedule`), and as an optional Celery beat task. Monthly billing is run by an admin endpoint, one-shot command, or optional month-start Celery task. Recurring jobs are inactive until `CELERY_ENABLED=true`, a private `REDIS_URL`, and one worker/beat process are configured. Monthly plans clamp start dates to month end (for example, a start on the 31st is due on the last day in shorter months). Schedule generation is retry-safe and closes older unconfirmed pending deliveries as `EXPIRED` with a missed-delivery reason and customer notification.
+Daily schedule generation is available to admins through `POST /deliveries/generate`, as a one-shot command (`python tasks.py schedule`), and as an optional Celery beat task. Without a configured worker/beat process, the administrator must select a date and use **Generate subscriptions** to create recurring deliveries. One-time order deliveries are created at checkout and do not use this command. Monthly billing is run by an admin endpoint, one-shot command, or optional month-start Celery task. Recurring jobs are inactive until `CELERY_ENABLED=true`, a private `REDIS_URL`, and one worker/beat process are configured. Monthly plans clamp start dates to month end (for example, a start on the 31st is due on the last day in shorter months). Schedule generation is retry-safe and closes older unconfirmed pending deliveries as `EXPIRED` with a missed-delivery reason and customer notification.
 
 ## Deliveries
 
@@ -67,7 +70,9 @@ Daily schedule generation is available to admins through `POST /deliveries/gener
 | GET | `/deliveries/mine` | CUSTOMER | Own delivery history. |
 | GET | `/deliveries/{delivery_id}/qr.png` | CUSTOMER owner | PNG containing signed, expiring QR payload for a pending delivery. |
 | POST | `/deliveries/verify` | DELIVERY, assigned executive only | `{delivery_id,hash}`; checks expiry/signature/replay, records UTC confirmation time and actor audit, notifies the customer, and deducts stock atomically. New QR signatures include customer, subscription, delivery, and scheduled date. |
-| POST | `/deliveries/{delivery_id}/fail` | Assigned DELIVERY | `{reason}`; records a delivery exception. |`r`n| POST | `/deliveries/generate` | ADMIN | Optional `{date:"YYYY-MM-DD"}` (defaults to tomorrow); generates an idempotent schedule for today through 60 days ahead. |
+| POST | `/deliveries/{delivery_id}/fail` | Assigned DELIVERY | `{reason}`; records a delivery exception. |
+| POST | `/deliveries/{delivery_id}/retry` | ADMIN | `{date?,exec_id?}`; retries a failed/expired delivery with a fresh QR token, and an active executive assigned to the customer's area; defaults to tomorrow. |
+| POST | `/deliveries/generate` | ADMIN | Optional `{date:"YYYY-MM-DD"}` (defaults to tomorrow); generates an idempotent recurring subscription schedule for today through 60 days ahead. |
 | GET | `/deliveries/schedule` | ADMIN | Daily schedule; optional ISO `date`. |
 | PATCH | `/deliveries/{delivery_id}/assignment` | ADMIN | `{exec_id}`; executive area must match customer area. |
 

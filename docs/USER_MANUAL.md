@@ -13,10 +13,10 @@ Choose **Sign out** in the user panel to revoke the current session. If the sess
 Use the left navigation:
 
 - **Home:** view the customer workspace summary.
-- **Browse products:** view available products and prices. Submit an order from the product workflow when ordering is enabled for the account.
+- **Browse products:** search/filter the live catalogue, add multiple products to the session cart, adjust quantities, choose one of your saved addresses and a delivery date, review the estimated total, and submit one combined order. The server rechecks availability and calculates the final amount. The cart is kept in the current browser tab until sign-out or successful checkout.
 - **My subscriptions:** create a daily, weekly or monthly plan, select a product and quantity, and manage pause, resume, skip or cancellation actions where offered.
 - **Delivery schedule:** view deliveries associated with your account. A pending delivery may have a QR image available for the assigned delivery executive to scan.
-- **Order history:** view orders associated with your account.
+- **Order history:** view orders, delivery assignment, amount and status. You may cancel your own confirmed order before its scheduled delivery date if no line has already been delivered; stock is returned by the backend transaction. Orders awaiting a driver show an **Awaiting driver** state while the dairy assigns an executive.
 - **Invoices:** view bills and open or download an invoice PDF.
 - **Payments:** review payment records. A payment record is not proof of an online card/bank collection; MilkRoute's current payment endpoint records manual payments entered by an administrator.
 - **Complaints:** submit an issue and review its status. A rating can be submitted after resolution when available.

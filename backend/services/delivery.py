@@ -18,7 +18,8 @@ def business_today():
     return datetime.now(BUSINESS_TZ).date()
 
 
-def make_qr_hash(delivery_id, sub_id, scheduled_date, nonce='', expires_at=None, customer_id=None):
+def make_qr_hash(delivery_id, sub_id, scheduled_date, nonce='', expires_at=None,
+                 customer_id=None, order_item_id=None):
     from flask import current_app
     if expires_at:
         # Keep QR signatures stable across MySQL's UTC-naive DATETIME storage.
@@ -27,7 +28,10 @@ def make_qr_hash(delivery_id, sub_id, scheduled_date, nonce='', expires_at=None,
         expires = expires_at.astimezone(timezone.utc).replace(tzinfo=None).isoformat()
     else:
         expires = ''
-    message = f'{delivery_id}|{customer_id or ""}|{sub_id}|{scheduled_date.isoformat()}|{nonce}|{expires}'.encode()
+    message_text = f'{delivery_id}|{customer_id or ""}|{sub_id or ""}|{scheduled_date.isoformat()}|{nonce}|{expires}'
+    if order_item_id is not None:
+        message_text += f'|order-item:{order_item_id}'
+    message = message_text.encode()
     return hmac.new(current_app.config['QR_SECRET'].encode(), message, hashlib.sha256).hexdigest()
 
 
@@ -81,6 +85,8 @@ def generate_schedule(day):
             db.session.flush()
             delivery.qr_hash = make_qr_hash(delivery.delivery_id, subscription.sub_id, day,
                                             delivery.qr_nonce, expiry, subscription.user_id)
+            notify_user(executive.user, 'Delivery assigned',
+                        f'{subscription.product.name} for {subscription.user.name} is scheduled for {day.isoformat()}.')
             notify_user(subscription.user, 'Delivery scheduled',
                         f'{subscription.product.name} delivery is scheduled for {day.isoformat()}.')
             record_audit(None, 'delivery.schedule', 'delivery', delivery.delivery_id,
@@ -102,9 +108,14 @@ def expire_missed_deliveries(before_day):
         delivery.status = 'EXPIRED'
         delivery.qr_hash = None
         delivery.exception_reason = 'Delivery window elapsed without confirmation'
-        user = delivery.subscription.user
+        if delivery.subscription:
+            user = delivery.subscription.user
+            product = delivery.subscription.product
+        else:
+            user = delivery.order_item.order.user
+            product = delivery.order_item.product
         notify_user(user, 'Delivery missed',
-                    f'{delivery.subscription.product.name} delivery scheduled for '
+                    f'{product.name} delivery scheduled for '
                     f'{delivery.scheduled_date.isoformat()} was not confirmed.')
         record_audit(None, 'delivery.missed', 'delivery', delivery.delivery_id,
                      {'date': delivery.scheduled_date.isoformat()})

@@ -29,13 +29,21 @@ def delivery_schedule():
     except ValueError:return jsonify(error='Invalid date'),400
     rows=[]
     for d in Delivery.query.filter_by(scheduled_date=day).order_by(Delivery.exec_id).all():
-        ex=db.session.get(DeliveryExec,d.exec_id) if d.exec_id else None;s=d.subscription
-        rows.append([ex.user.name if ex else 'Unassigned',s.user.name,s.user.phone,s.user.address,s.product.name,str(s.quantity),d.status])
+        ex=db.session.get(DeliveryExec,d.exec_id) if d.exec_id else None
+        if d.subscription:
+            customer=d.subscription.user;product=d.subscription.product;quantity=d.subscription.quantity
+            address=customer.address;phone=customer.phone;source='Subscription'
+        else:
+            item=d.order_item;order=item.order;customer=order.user;product=item.product;quantity=item.quantity
+            address=order.address.address if order.address else customer.address
+            phone=order.address.phone if order.address else customer.phone
+            source=f'Order {order.order_id}'
+        rows.append([ex.user.name if ex else 'Unassigned',source,customer.name,phone,address,product.name,str(quantity),d.status])
     if request.args.get('format') == 'csv':
-        return export_report('Daily Delivery Schedule',['Executive','Customer','Phone','Address','Product','Qty','Status'],rows)
+        return export_report('Daily Delivery Schedule',['Executive','Source','Customer','Phone','Address','Product','Qty','Status'],rows)
     if request.args.get('format') not in (None,'pdf'):
         return jsonify(error='format must be pdf or csv'),400
-    buf=BytesIO();SimpleDocTemplate(buf,pagesize=landscape(A4)).build([Paragraph('Daily Delivery Schedule '+day.isoformat(),getSampleStyleSheet()['Title']),Spacer(1,12),Table([['Executive','Customer','Phone','Address','Product','Qty','Status']]+rows,repeatRows=1)]);buf.seek(0)
+    buf=BytesIO();SimpleDocTemplate(buf,pagesize=landscape(A4)).build([Paragraph('Daily Delivery Schedule '+day.isoformat(),getSampleStyleSheet()['Title']),Spacer(1,12),Table([['Executive','Source','Customer','Phone','Address','Product','Qty','Status']]+rows,repeatRows=1)]);buf.seek(0)
     return send_file(buf,mimetype='application/pdf',as_attachment=True,download_name='daily_delivery_schedule.pdf')
 def excel_report(title,headers,rows):
     wb=Workbook();ws=wb.active;ws.title=title[:31];ws.append([safe_cell(v) for v in headers])
@@ -70,7 +78,7 @@ def sales():
         try:selected_date=date.fromisoformat(request.args['date'])
         except ValueError:return jsonify(error='date must be YYYY-MM-DD'),400
     order_query=Order.query.filter_by(status='FULFILLED').order_by(Order.created_at)
-    delivery_query=Delivery.query.filter_by(status='DELIVERED').order_by(Delivery.scheduled_date)
+    delivery_query=Delivery.query.filter_by(status='DELIVERED').filter(Delivery.sub_id.isnot(None)).order_by(Delivery.scheduled_date)
     if selected_date:
         start,end=utc_day_bounds(selected_date)
         order_query=order_query.filter(Order.created_at>=start,Order.created_at<end)

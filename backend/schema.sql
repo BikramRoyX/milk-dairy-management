@@ -33,6 +33,8 @@ CREATE TABLE customer_addresses (
 CREATE TABLE products (
   product_id INT AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(100) NOT NULL,
+  description VARCHAR(500) NULL,
+  image_url VARCHAR(500) NULL,
   price_per_unit DECIMAL(10,2) NOT NULL CHECK(price_per_unit>0),
   unit VARCHAR(20) NOT NULL,
   category VARCHAR(50) NOT NULL,
@@ -76,23 +78,6 @@ CREATE TABLE delivery_execs (
   FOREIGN KEY(user_id) REFERENCES users(user_id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE deliveries (
-  delivery_id INT AUTO_INCREMENT PRIMARY KEY,
-  sub_id INT NOT NULL,
-  exec_id INT NULL,
-  scheduled_date DATE NOT NULL,
-  status ENUM('PENDING','DELIVERED','FAILED','SKIPPED','EXPIRED') NOT NULL DEFAULT 'PENDING',
-  qr_hash VARCHAR(64) NULL,
-  qr_nonce VARCHAR(48) NULL,
-  qr_expires_at DATETIME NULL,
-  exception_reason VARCHAR(240) NULL,
-  confirmed_at DATETIME NULL,
-  CONSTRAINT uq_sub_date UNIQUE(sub_id,scheduled_date),
-  INDEX ix_deliveries_exec_date_status (exec_id,scheduled_date,status),
-  FOREIGN KEY(sub_id) REFERENCES subscriptions(sub_id),
-  FOREIGN KEY(exec_id) REFERENCES delivery_execs(exec_id)
-) ENGINE=InnoDB;
-
 CREATE TABLE orders (
   order_id INT AUTO_INCREMENT PRIMARY KEY,
   user_id INT NOT NULL,
@@ -122,6 +107,30 @@ CREATE TABLE order_items (
   line_total DECIMAL(10,2) NOT NULL,
   FOREIGN KEY(order_id) REFERENCES orders(order_id) ON DELETE CASCADE,
   FOREIGN KEY(product_id) REFERENCES products(product_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE deliveries (
+  delivery_id INT AUTO_INCREMENT PRIMARY KEY,
+  sub_id INT NULL,
+  order_item_id INT NULL,
+  exec_id INT NULL,
+  scheduled_date DATE NOT NULL,
+  status ENUM('PENDING','DELIVERED','FAILED','SKIPPED','EXPIRED') NOT NULL DEFAULT 'PENDING',
+  qr_hash VARCHAR(64) NULL,
+  qr_nonce VARCHAR(48) NULL,
+  qr_expires_at DATETIME NULL,
+  exception_reason VARCHAR(240) NULL,
+  confirmed_at DATETIME NULL,
+  CONSTRAINT uq_sub_date UNIQUE(sub_id,scheduled_date),
+  CONSTRAINT uq_delivery_order_item UNIQUE(order_item_id),
+  CONSTRAINT ck_delivery_exactly_one_source CHECK (
+    (sub_id IS NOT NULL AND order_item_id IS NULL) OR
+    (sub_id IS NULL AND order_item_id IS NOT NULL)
+  ),
+  INDEX ix_deliveries_exec_date_status (exec_id,scheduled_date,status),
+  FOREIGN KEY(sub_id) REFERENCES subscriptions(sub_id),
+  FOREIGN KEY(order_item_id) REFERENCES order_items(item_id),
+  FOREIGN KEY(exec_id) REFERENCES delivery_execs(exec_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE bills (

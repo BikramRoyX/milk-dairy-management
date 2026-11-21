@@ -15,10 +15,12 @@ These scenarios verify the browser application against a disposable development 
 
 1. Register a customer and sign in. Confirm the customer dashboard, profile and product catalogue use API data. Attempt to open `/admin/overview` and `/delivery/today`; the browser must return to the customer's own workspace.
 2. Add/edit/set-default/remove a saved address. Submit invalid values and confirm inline or toast validation; confirm the default address cannot be removed.
-3. Place an order and create daily, weekly and monthly subscriptions. Confirm the order and subscriptions appear in history. Pause/resume, change quantity, skip a delivery and cancel a subscription; confirm each change after refreshing.
-4. Open the delivery schedule, download a pending delivery QR, view invoices and download an invoice PDF. Confirm payment history is scoped to this customer.
-5. Submit a complaint. Sign in as ADMIN to assign and resolve it, then sign back in as the customer to rate it. Confirm customer A cannot open customer B's order, invoice, delivery QR, address, or complaint by changing an ID in the API request.
-6. Read one notification and use mark-all-read. Confirm the backend returns only this customer's notifications.
+3. Add at least two products to the cart, change a quantity, remove an item, select a saved address/date, and place one combined order. Confirm line items, server total, and deliveries appear after refresh. Test insufficient stock and duplicate submit behavior.
+4. Place daily, weekly and monthly subscriptions. Confirm the order and subscriptions appear in history. Pause/resume, change quantity, skip a delivery and cancel a subscription; confirm each change after refreshing.
+5. Open the delivery schedule, download a pending delivery QR, view invoices and download an invoice PDF. Confirm payment history is scoped to this customer.
+6. Cancel a future undelivered order, then try an order scheduled today and another customer's order; only the permitted cancellation should succeed and stock should be restored once.
+7. Submit a complaint. Sign in as ADMIN to assign and resolve it, then sign back in as the customer to rate it. Confirm customer A cannot open customer B's order, invoice, delivery QR, address, or complaint by changing an ID in the API request.
+8. Read one notification and use mark-all-read. Confirm the backend returns only this customer's notifications.
 
 ## Delivery executive
 

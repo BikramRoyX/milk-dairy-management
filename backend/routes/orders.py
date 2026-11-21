@@ -1,13 +1,16 @@
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from datetime import date, timedelta
+import secrets
 
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt, get_jwt_identity
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 
 from extensions import db
-from models import CustomerAddress, Order, OrderItem, Product, User
+from models import CustomerAddress, Delivery, DeliveryExec, Order, OrderItem, Product, User
 from services.audit import record_audit
+from services.delivery import business_today, make_qr_hash, qr_expiry
 from services.inventory import add_stock, adjust_stock
 from services.notifications import notify_user
 from . import role_required
@@ -17,16 +20,36 @@ CENT = Decimal('0.01')
 
 
 def serialize_order(order):
+    delivery_dates = [item.delivery.scheduled_date for item in order.items if item.delivery]
+    all_assigned = bool(order.items) and all(
+        item.delivery and item.delivery.executive and item.delivery.executive.is_active
+        for item in order.items
+    )
     return {
-        'order_id': order.order_id, 'user_id': order.user_id, 'status': order.status,
+        'order_id': order.order_id, 'user_id': order.user_id, 'customer_name': order.user.name,
+        'status': order.status,
         'subtotal': str(order.subtotal), 'tax_amount': str(order.tax_amount),
         'discount_amount': str(order.discount_amount), 'total_amount': str(order.total_amount),
         'created_at': order.created_at.isoformat(),
+        'delivery_date': min(delivery_dates).isoformat() if delivery_dates else None,
+        'assignment_status': 'ASSIGNED' if all_assigned else 'AWAITING_ASSIGNMENT',
         'items': [{'item_id': item.item_id, 'product_id': item.product_id,
                    'product_name': item.product_name, 'unit': item.unit,
                    'quantity': str(item.quantity), 'unit_price': str(item.unit_price),
-                   'line_total': str(item.line_total)} for item in order.items],
+                   'line_total': str(item.line_total),
+                   'delivery_id': item.delivery.delivery_id if item.delivery else None,
+                   'delivery_status': item.delivery.status if item.delivery else None}
+                  for item in order.items],
     }
+
+
+def _select_delivery_exec(area, scheduled_date):
+    candidates = DeliveryExec.query.filter_by(assigned_area=area, is_active=True).order_by(
+        DeliveryExec.exec_id).all()
+    if not candidates:
+        return None
+    return min(candidates, key=lambda executive: Delivery.query.filter_by(
+        exec_id=executive.exec_id, scheduled_date=scheduled_date).count())
 
 
 def _page_args():
@@ -49,6 +72,13 @@ def create():
     if previous:
         return jsonify({**serialize_order(previous), 'idempotent_replay': True}), 200
     data = request.get_json(silent=True) or {}
+    today = business_today()
+    try:
+        scheduled_date = date.fromisoformat(data['delivery_date']) if data.get('delivery_date') else today + timedelta(days=1)
+    except (TypeError, ValueError):
+        return jsonify(error='delivery_date must use YYYY-MM-DD format'), 400
+    if scheduled_date < today or scheduled_date > today + timedelta(days=60):
+        return jsonify(error='Choose a delivery date from today through the next 60 days'), 400
     items = data.get('items')
     if not isinstance(items, list) or not 1 <= len(items) <= 50:
         return jsonify(error='Order must contain between 1 and 50 items'), 400
@@ -94,14 +124,45 @@ def create():
                   tax_amount=Decimal('0'), discount_amount=Decimal('0'), total_amount=subtotal)
     db.session.add(order)
     db.session.flush()
+    customer = db.session.get(User, user_id)
+    delivery_area = address.area if address else customer.area
+    executive = _select_delivery_exec(delivery_area, scheduled_date)
+    expiry = qr_expiry(scheduled_date)
     for product, quantity, line_total in lines:
-        db.session.add(OrderItem(order_id=order.order_id, product_id=product.product_id,
-                                 product_name=product.name, unit=product.unit, quantity=quantity,
-                                 unit_price=product.price_per_unit, line_total=line_total))
+        item = OrderItem(order_id=order.order_id, product_id=product.product_id,
+                         product_name=product.name, unit=product.unit, quantity=quantity,
+                         unit_price=product.price_per_unit, line_total=line_total)
+        db.session.add(item)
+        db.session.flush()
+        delivery = Delivery(
+            order_item_id=item.item_id, exec_id=executive.exec_id if executive else None,
+            scheduled_date=scheduled_date, status='PENDING', qr_nonce=secrets.token_urlsafe(18),
+            qr_expires_at=expiry,
+        )
+        db.session.add(delivery)
+        db.session.flush()
+        delivery.qr_hash = make_qr_hash(
+            delivery.delivery_id, None, scheduled_date, delivery.qr_nonce, expiry,
+            customer_id=user_id, order_item_id=item.item_id,
+        )
         adjust_stock(product, quantity, movement_type='ORDER', actor_user_id=user_id,
                      reference_type='order', reference_id=order.order_id)
-    notify_user(db.session.get(User, user_id), 'Order received',
-                f'Order #{order.order_id} was received for ₹{order.total_amount:.2f}.')
+        if executive:
+            notify_user(executive.user, 'Delivery assigned',
+                        f'Order #{order.order_id}: {product.name} is assigned for '
+                        f'{scheduled_date.isoformat()}.')
+    assignment_status = 'ASSIGNED' if executive else 'AWAITING_ASSIGNMENT'
+    if executive:
+        customer_message = (f'Order #{order.order_id} was received for ₹{order.total_amount:.2f} '
+                            f'and scheduled for {scheduled_date.isoformat()}.')
+    else:
+        customer_message = (f'Order #{order.order_id} was received, but your area has no active '
+                            'delivery executive yet. The dairy team has been notified and will '
+                            'confirm the assignment.')
+    notify_user(customer, 'Order received', customer_message)
+    for administrator in User.query.filter_by(role='ADMIN', is_active=True).all():
+        notify_user(administrator, 'New customer order',
+                    f'{customer.name} placed order #{order.order_id} for {scheduled_date.isoformat()}.')
     record_audit(user_id, 'order.create', 'order', order.order_id, {'total': str(subtotal)})
     try:
         db.session.commit()
@@ -121,7 +182,19 @@ def mine():
     if pagination is None:
         return jsonify(error='Invalid pagination values'), 400
     page, per_page = pagination
-    result = Order.query.filter_by(user_id=int(get_jwt_identity())).order_by(
+    query = Order.query.filter_by(user_id=int(get_jwt_identity()))
+    search = request.args.get('q', '').strip()[:100]
+    if search:
+        conditions = [Order.status.ilike(f'%{search}%')]
+        if search.isdigit():
+            conditions.append(Order.order_id == int(search))
+        query = query.filter(or_(*conditions))
+    status = request.args.get('status', '').strip().upper()
+    if status:
+        if status not in ('CONFIRMED', 'FULFILLED', 'CANCELLED'):
+            return jsonify(error='Invalid order status filter'), 400
+        query = query.filter(Order.status == status)
+    result = query.order_by(
         Order.created_at.desc(), Order.order_id.desc()).paginate(page=page, per_page=per_page, error_out=False)
     return jsonify(items=[serialize_order(order) for order in result.items], page=page,
                    per_page=per_page, total=result.total, pages=result.pages)
@@ -143,24 +216,56 @@ def listing():
     if pagination is None:
         return jsonify(error='Invalid pagination values'), 400
     page, per_page = pagination
-    result = Order.query.order_by(Order.created_at.desc(), Order.order_id.desc()).paginate(
+    query = Order.query.join(User, Order.user_id == User.user_id)
+    search = request.args.get('q', '').strip()[:100]
+    if search:
+        conditions = [Order.status.ilike(f'%{search}%'), User.name.ilike(f'%{search}%')]
+        if search.isdigit():
+            conditions.append(Order.order_id == int(search))
+        query = query.filter(or_(*conditions))
+    status = request.args.get('status', '').strip().upper()
+    if status:
+        if status not in ('CONFIRMED', 'FULFILLED', 'CANCELLED'):
+            return jsonify(error='Invalid order status filter'), 400
+        query = query.filter(Order.status == status)
+    result = query.order_by(Order.created_at.desc(), Order.order_id.desc()).paginate(
         page=page, per_page=per_page, error_out=False)
     return jsonify(items=[serialize_order(order) for order in result.items], page=page,
                    per_page=per_page, total=result.total, pages=result.pages)
 
 
 @bp.patch('/<int:order_id>/status')
-@role_required('ADMIN')
+@role_required('ADMIN', 'CUSTOMER')
 def update_status(order_id):
     order = db.session.scalar(select(Order).where(Order.order_id == order_id).with_for_update())
     if not order:
         return jsonify(error='Order not found'), 404
     status = (request.get_json(silent=True) or {}).get('status')
+    actor_role = get_jwt().get('role')
+    if status != 'CANCELLED' and actor_role != 'ADMIN':
+        return jsonify(error='Customers may only cancel eligible orders'), 403
     if status not in ('FULFILLED', 'CANCELLED'):
         return jsonify(error='Status must be FULFILLED or CANCELLED'), 400
+    if actor_role == 'CUSTOMER' and order.user_id != int(get_jwt_identity()):
+        return jsonify(error='Forbidden'), 403
     if order.status != 'CONFIRMED':
         return jsonify(error=f'Cannot change an order in {order.status} status'), 409
+    item_ids = [item.item_id for item in order.items]
+    deliveries = Delivery.query.filter(Delivery.order_item_id.in_(item_ids)).with_for_update().all() if item_ids else []
+    if actor_role == 'CUSTOMER' and (status != 'CANCELLED' or any(
+            delivery.scheduled_date <= business_today() for delivery in deliveries)):
+        return jsonify(error='Customers may cancel only orders scheduled for a future date'), 409
+    if status == 'FULFILLED':
+        if len(deliveries) != len(order.items) or any(row.status != 'DELIVERED' for row in deliveries):
+            return jsonify(error='Order can be fulfilled only after every delivery is QR-confirmed'), 409
     if status == 'CANCELLED':
+        if any(row.status == 'DELIVERED' for row in deliveries):
+            return jsonify(error='An order with a completed delivery cannot be cancelled'), 409
+        for delivery in deliveries:
+            if delivery.status == 'PENDING':
+                delivery.status = 'SKIPPED'
+                delivery.qr_hash = None
+                delivery.exception_reason = 'Order cancelled by dairy administrator'
         for item in order.items:
             product = db.session.scalar(select(Product).where(Product.product_id == item.product_id).with_for_update())
             add_stock(product, item.quantity, movement_type='REVERSAL', actor_user_id=int(get_jwt_identity()),

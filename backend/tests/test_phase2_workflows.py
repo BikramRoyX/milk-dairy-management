@@ -1,10 +1,10 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 
 from conftest import login
 from extensions import db
-from models import Notification, Product, Supplier, User
+from models import Delivery, DeliveryExec, Notification, Order, Product, StockMovement, Subscription, Supplier, User
 
 
 def test_logout_revokes_access_token(client):
@@ -70,8 +70,175 @@ def test_order_prices_server_side_and_idempotency(client, app):
     assert first.status_code == 201 and replay.status_code == 200
     assert replay.json['idempotent_replay'] is True
     assert first.json['total_amount'] == '110.00'
+    assert first.json['assignment_status'] == 'AWAITING_ASSIGNMENT'
     with app.app_context():
         assert db.session.get(Product, product_id).stock_qty == Decimal('3.00')
+
+
+def test_customer_can_cancel_only_own_future_order_and_restore_stock_once(client, app):
+    from services.delivery import business_today
+    from routes.auth import hash_password
+    from datetime import timedelta
+    with app.app_context():
+        product = Product(name='Curd', price_per_unit=Decimal('40'), unit='pack', category='Dairy',
+                          stock_qty=Decimal('5'), reorder_level=Decimal('1'))
+        db.session.add(product)
+        db.session.commit()
+        product_id = product.product_id
+        customer = User.query.filter_by(email='asha@test.com').one()
+        other = User(name='Other Customer', email='other@test.com', password_hash=hash_password('OtherUser123'),
+                     role='CUSTOMER', phone='222', address='Other street', area=customer.area)
+        db.session.add(other)
+        db.session.commit()
+        other_id = other.user_id
+    future_date = (business_today() + timedelta(days=1)).isoformat()
+    owner = login(client, 'asha@test.com', 'Asha@1234')
+    other_headers = login(client, 'other@test.com', 'OtherUser123')
+    placed = client.post('/api/orders/', headers={**owner, 'Idempotency-Key': 'future-cancel'}, json={
+        'delivery_date': future_date, 'items': [{'product_id': product_id, 'quantity': 2}],
+    })
+    assert placed.status_code == 201
+    order_id = placed.json['order_id']
+    assert placed.json['assignment_status'] == 'AWAITING_ASSIGNMENT'
+    assert client.patch(f'/api/orders/{order_id}/status', headers=other_headers,
+                        json={'status': 'CANCELLED'}).status_code == 403
+    cancelled = client.patch(f'/api/orders/{order_id}/status', headers=owner,
+                             json={'status': 'CANCELLED'})
+    assert cancelled.status_code == 200 and cancelled.json['status'] == 'CANCELLED'
+    assert client.patch(f'/api/orders/{order_id}/status', headers=owner,
+                        json={'status': 'CANCELLED'}).status_code == 409
+    with app.app_context():
+        assert db.session.get(Product, product_id).stock_qty == Decimal('5.00')
+
+
+def test_admin_product_management_paginates_and_searches(client, app):
+    admin = login(client)
+    with app.app_context():
+        db.session.add_all([
+            Product(name='Milk A', price_per_unit=Decimal('40'), unit='litre', category='Milk', stock_qty=2),
+            Product(name='Milk B', price_per_unit=Decimal('45'), unit='litre', category='Milk', stock_qty=2),
+        ])
+        db.session.commit()
+    first = client.get('/api/products/manage?page=1&per_page=1', headers=admin)
+    assert first.status_code == 200 and first.json['total'] == 2 and first.json['pages'] == 2
+    search = client.get('/api/products/manage?q=Milk%20B', headers=admin)
+    assert search.json['total'] == 1 and search.json['items'][0]['name'] == 'Milk B'
+
+
+def test_customer_subscription_listing_is_paginated_with_real_counts(client, app):
+    customer_headers = login(client, 'asha@test.com', 'Asha@1234')
+    with app.app_context():
+        product = Product(name='Daily Milk', price_per_unit=Decimal('50'), unit='litre',
+                          category='Milk', stock_qty=10)
+        db.session.add(product)
+        db.session.commit()
+        product_id = product.product_id
+    created = client.post('/api/subscriptions/', headers=customer_headers, json={
+        'product_id': product_id, 'quantity': 1, 'plan_type': 'DAILY',
+    })
+    assert created.status_code == 201
+    listing = client.get('/api/subscriptions/mine?page=1&per_page=1', headers=customer_headers)
+    assert listing.status_code == 200
+    assert listing.json['total'] == 1 and listing.json['pages'] == 1
+    assert listing.json['status_counts']['ACTIVE'] == 1
+    assert listing.json['items'][0]['sub_id'] == created.json['sub_id']
+
+
+def test_product_order_delivery_is_linked_across_all_three_roles(client, app):
+    from services.delivery import business_today
+    from routes.auth import hash_password
+    admin_headers = login(client)
+    customer_headers = login(client, 'asha@test.com', 'Asha@1234')
+    with app.app_context():
+        customer = User.query.filter_by(email='asha@test.com').one()
+        driver = User(name='Route Executive', email='route@test.com',
+                      password_hash=hash_password('RouteDriver123'), role='DELIVERY',
+                      phone='111', address='Depot', area=customer.area)
+        db.session.add(driver)
+        db.session.flush()
+        executive = DeliveryExec(user_id=driver.user_id, assigned_area=customer.area)
+        db.session.add(executive)
+        db.session.commit()
+
+    product = client.post('/api/products/', headers=admin_headers, json={
+        'name': 'Fresh Milk', 'description': 'Daily pasteurised milk',
+        'image_url': 'https://images.example.test/milk.jpg', 'category': 'Milk',
+        'unit': 'litre', 'price_per_unit': 60, 'stock_qty': 4, 'reorder_level': 1,
+    })
+    assert product.status_code == 201
+    product_id = product.json['product_id']
+    catalog = client.get('/api/products/').json['items']
+    assert next(row for row in catalog if row['product_id'] == product_id)['image_url'] == 'https://images.example.test/milk.jpg'
+
+    delivery_day = business_today()
+    placed = client.post('/api/orders/', headers={**customer_headers, 'Idempotency-Key': 'three-role-order'},
+                         json={'delivery_date': delivery_day.isoformat(),
+                               'items': [{'product_id': product_id, 'quantity': 1}]})
+    assert placed.status_code == 201
+    order_id = placed.json['order_id']
+    assert placed.json['delivery_date'] == delivery_day.isoformat()
+    assert client.get('/api/orders/', headers=admin_headers).json['items'][0]['customer_name'] == 'Asha'
+    route_rows = client.get(f'/api/deliveries/schedule?date={delivery_day.isoformat()}',
+                            headers=admin_headers).json
+    stop = next(row for row in route_rows if row['order_id'] == order_id)
+    assert stop['exec_id'] is not None and stop['customer'] == 'Asha'
+
+    driver_headers = login(client, 'route@test.com', 'RouteDriver123')
+    assert any(row['order_id'] == order_id for row in client.get('/api/deliveries/today', headers=driver_headers).json)
+    customer_delivery = next(row for row in client.get('/api/deliveries/mine', headers=customer_headers).json
+                             if row['order_id'] == order_id)
+    assert customer_delivery['status'] == 'PENDING'
+    assert client.get(f"/api/deliveries/{customer_delivery['delivery_id']}/qr.png",
+                      headers=customer_headers).mimetype == 'image/png'
+    with app.app_context():
+        delivery = db.session.get(Delivery, customer_delivery['delivery_id'])
+        delivery_id, qr_hash = delivery.delivery_id, delivery.qr_hash
+        reserved_stock = db.session.get(Product, product_id).stock_qty
+    assert client.post('/api/deliveries/verify', headers=driver_headers,
+                       json={'delivery_id': delivery_id, 'hash': qr_hash}).status_code == 200
+    assert client.post('/api/deliveries/verify', headers=driver_headers,
+                       json={'delivery_id': delivery_id, 'hash': qr_hash}).status_code == 409
+    assert client.get('/api/orders/', headers=admin_headers).json['items'][0]['status'] == 'FULFILLED'
+    assert next(row for row in client.get('/api/deliveries/mine', headers=customer_headers).json
+                if row['delivery_id'] == delivery_id)['status'] == 'DELIVERED'
+    with app.app_context():
+        assert db.session.get(Product, product_id).stock_qty == reserved_stock
+        assert StockMovement.query.filter_by(product_id=product_id, movement_type='ORDER').count() == 1
+        assert Notification.query.filter_by(subject='New customer order').count() == 1
+
+
+def test_admin_retry_reissues_qr_for_failed_delivery(client, app):
+    from services.delivery import business_today, qr_expiry
+    from routes.auth import hash_password
+    with app.app_context():
+        customer = User.query.filter_by(email='asha@test.com').one()
+        driver = User(name='Retry Executive', email='retry@test.com',
+                      password_hash=hash_password('RetryDriver123'), role='DELIVERY',
+                      phone='112', address='Depot', area=customer.area)
+        product = Product(name='Curd', price_per_unit=Decimal('40'), unit='kg',
+                          category='Dairy', stock_qty=Decimal('3'), reorder_level=Decimal('1'))
+        db.session.add_all([driver, product])
+        db.session.flush()
+        executive = DeliveryExec(user_id=driver.user_id, assigned_area=customer.area)
+        subscription = Subscription(user_id=customer.user_id, product_id=product.product_id,
+                                    quantity=Decimal('1'), unit_price=Decimal('40'),
+                                    plan_type='DAILY', status='ACTIVE', start_date=business_today())
+        db.session.add_all([executive, subscription])
+        db.session.flush()
+        delivery = Delivery(sub_id=subscription.sub_id, exec_id=executive.exec_id,
+                            scheduled_date=business_today(), status='FAILED',
+                            exception_reason='Customer unavailable', qr_hash=None)
+        db.session.add(delivery)
+        db.session.commit()
+        delivery_id = delivery.delivery_id
+    response = client.post(f'/api/deliveries/{delivery_id}/retry', headers=login(client), json={})
+    assert response.status_code == 200
+    assert response.json['status'] == 'PENDING'
+    assert response.json['scheduled_date'] == (business_today() + timedelta(days=1)).isoformat()
+    with app.app_context():
+        retried = db.session.get(Delivery, delivery_id)
+        assert retried.qr_hash and retried.qr_nonce and retried.exception_reason is None
+        assert retried.qr_expires_at == qr_expiry(retried.scheduled_date)
 
 
 def test_monthly_subscription_clamps_to_short_month_end():

@@ -1,15 +1,22 @@
 import { useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
-import { ArrowRight, Milk, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Milk, ShieldCheck, Truck, Users } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Button, FieldInput } from '../components/ui.jsx';
 
+const PORTALS = [
+  { role: 'CUSTOMER', label: 'Customer', detail: 'Shop and manage deliveries', icon: Users },
+  { role: 'ADMIN', label: 'Dairy administrator', detail: 'Manage dairy operations', icon: Milk },
+  { role: 'DELIVERY', label: 'Delivery executive', detail: 'View routes and verify drops', icon: Truck },
+];
 export default function LoginPage() {
   const { user, login } = useAuth();
   const [searchParams] = useSearchParams();
   const [mode, setMode] = useState(() => searchParams.get('mode') === 'register' ? 'register' : 'login');
+  const requestedPortal = (searchParams.get('portal') || '').toUpperCase();
+  const [portalRole, setPortalRole] = useState(() => PORTALS.some((portal) => portal.role === requestedPortal) ? requestedPortal : 'CUSTOMER');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -20,7 +27,7 @@ export default function LoginPage() {
     setBusy(true); setError(''); setMessage('');
     try {
       if (mode === 'login') {
-        await login(data.email, data.password);
+        await login(data.email, data.password, portalRole);
       } else if (mode === 'register') {
         await api.post('/auth/register', data);
         setMessage('Your customer account is ready. You can sign in now.');
@@ -37,7 +44,8 @@ export default function LoginPage() {
     } catch (requestError) { setError(requestError.message); } finally { setBusy(false); }
   };
 
-  const title = mode === 'login' ? 'Welcome back' : mode === 'register' ? 'Create your account' : mode === 'reset-request' ? 'Reset your password' : 'Choose a new password';
+  const selectedPortal = PORTALS.find((portal) => portal.role === portalRole) || PORTALS[0];
+  const title = mode === 'login' ? `Sign in · ${selectedPortal.label}` : mode === 'register' ? 'Create your customer account' : mode === 'reset-request' ? 'Reset your password' : 'Choose a new password';
   return <main className="auth-page">
     <section className="auth-brand-panel">
       <div className="brand-lockup"><span className="brand-mark"><Milk size={24} /></span><span>Milkroute</span></div>
@@ -48,7 +56,8 @@ export default function LoginPage() {
     </section>
     <section className="auth-form-panel"><div className="auth-form-wrap">
       <div className="mobile-brand brand-lockup"><span className="brand-mark"><Milk size={22} /></span><span>Milkroute</span></div>
-      <div className="eyebrow">MILKROUTE PORTAL</div><h2>{title}</h2><p className="muted">{mode === 'login' ? 'Sign in with the account provided by your dairy.' : mode === 'register' ? 'Create a customer account to place orders and manage delivery.' : 'We will send reset instructions when email delivery is configured.'}</p>
+      <div className="eyebrow">MILKROUTE PORTAL</div><h2>{title}</h2><p className="muted">{mode === 'login' ? 'Choose the role portal for your account, then sign in.' : mode === 'register' ? 'Create a customer account to browse products, order and manage delivery.' : 'We will send reset instructions when email delivery is configured.'}</p>
+      {mode === 'login' && <fieldset className="portal-picker"><legend>Choose how you use Milkroute</legend><div className="portal-options">{PORTALS.map(({ role, label, detail, icon: Icon }) => <button key={role} type="button" className={`portal-option ${portalRole === role ? 'portal-option-active' : ''}`} aria-pressed={portalRole === role} onClick={() => { setPortalRole(role); setError(''); setMessage(''); }}><Icon size={17} /><span><strong>{label}</strong><small>{detail}</small></span></button>)}</div></fieldset>}
       <form onSubmit={handleSubmit(submit)} className="auth-form">
         {mode === 'register' && <>
           <FieldInput label="Full name" register={register('name', { required: 'Enter your name', maxLength: 100 })} error={errors.name?.message} autoComplete="name" />
@@ -64,7 +73,7 @@ export default function LoginPage() {
         <Button type="submit" disabled={busy} className="auth-submit">{busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : mode === 'register' ? 'Create account' : mode === 'reset-request' ? 'Send instructions' : 'Update password'} <ArrowRight size={17} /></Button>
       </form>
       <div className="auth-links">
-        {mode === 'login' && <><button onClick={() => { setMode('register'); setMessage(''); setError(''); }}>Create a customer account</button><button onClick={() => { setMode('reset-request'); setMessage(''); setError(''); }}>Forgot password?</button></>}
+        {mode === 'login' && <><button onClick={() => { setPortalRole('CUSTOMER'); setMode('register'); setMessage(''); setError(''); }}>Create a customer account</button><button onClick={() => { setMode('reset-request'); setMessage(''); setError(''); }}>Forgot password?</button></>}
         {mode !== 'login' && <button onClick={() => { setMode('login'); setMessage(''); setError(''); }}>Back to sign in</button>}
       </div>
       <p className="auth-footnote">Your access and records are protected by role-based permissions.</p>

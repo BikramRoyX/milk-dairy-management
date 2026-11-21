@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { Html5QrcodeScanner } from 'html5-qrcode';
 import {
   Activity, ArrowDownToLine, ArrowRight, BadgeCheck, Banknote, Boxes, CalendarDays,
   Check, CirclePlus, Clock3, CreditCard, FileText, Milk, PackageCheck, RefreshCw,
-  ShoppingBag, ShoppingCart, Truck, Users,
+  Search, ShoppingBag, ShoppingCart, Trash2, Truck, Users,
 } from 'lucide-react';
 import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement,
   ArcElement, Filler, Tooltip, Legend } from 'chart.js';
@@ -94,6 +93,12 @@ function businessToday() {
   return `${values.year}-${values.month}-${values.day}`;
 }
 
+function offsetBusinessDate(days) {
+  const [year, month, day] = businessToday().split('-').map(Number);
+  const result = new Date(Date.UTC(year, month - 1, day + days));
+  return result.toISOString().slice(0, 10);
+}
+
 function money(value) {
   const number = Number(value);
   return Number.isFinite(number) ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(number) : '—';
@@ -156,6 +161,7 @@ function AdminOverview() {
 }
 
 function CustomerHome() {
+  const { user } = useAuth();
   const profile = useEndpoint('/customers/me');
   const orders = useEndpoint('/orders/mine?page=1&per_page=100');
   const subscriptions = useEndpoint('/subscriptions/mine');
@@ -164,10 +170,10 @@ function CustomerHome() {
   const loading = profile.loading || orders.loading || subscriptions.loading || deliveries.loading || products.loading;
   const error = profile.error || orders.error || subscriptions.error || deliveries.error || products.error;
   return <>
-    <PageTitle eyebrow="YOUR DAIRY" title={`Good day${profile.data?.name ? `, ${profile.data.name.split(' ')[0]}` : ''}`} description="Your orders and recurring deliveries, all in one place." />
+    <PageTitle eyebrow="YOUR DAIRY" title={`Good day, ${firstName(profile.data?.name, user?.name, user?.email)}`} description="Your orders and recurring deliveries, all in one place." />
     {loading ? <Spinner /> : error ? <ErrorState message={error} onRetry={() => [profile.refresh(), orders.refresh(), subscriptions.refresh(), deliveries.refresh(), products.refresh()]} /> : <>
       <div className="stats-grid customer-stats">
-        <StatCard label="Active subscriptions" value={subscriptions.data?.filter((item) => item.status === 'ACTIVE').length ?? 0} detail="Recurring plans" icon={CalendarDays} />
+        <StatCard label="Active subscriptions" value={subscriptions.data?.status_counts?.ACTIVE ?? 0} detail="Recurring plans" icon={CalendarDays} />
         <StatCard label="Orders placed" value={orders.data?.total ?? orders.data?.length ?? 0} detail="All time" icon={ShoppingBag} tone="blue" />
         <StatCard label="Upcoming deliveries" value={deliveries.data?.filter((item) => item.status === 'PENDING').length ?? 0} detail="Scheduled and pending" icon={Truck} tone="gold" />
         <StatCard label="Products available" value={products.data?.total ?? products.data?.items?.length ?? 0} detail="Browse the current catalogue" icon={Milk} tone="violet" />
@@ -179,8 +185,21 @@ function CustomerHome() {
   </>;
 }
 
+function firstName(...values) {
+  const value = values.find((candidate) => typeof candidate === 'string' && candidate.trim() && !candidate.includes('@'));
+  if (value) return value.trim().split(/\s+/)[0];
+  const email = values.find((candidate) => typeof candidate === 'string' && candidate.includes('@'));
+  const localPart = email?.split('@')[0]?.replace(/[._-]+/g, ' ').trim();
+  if (!localPart) return 'there';
+  const first = localPart.split(/\s+/)[0];
+  return first.charAt(0).toUpperCase() + first.slice(1);
+}
+
 function CustomersPage() {
-  const resource = useEndpoint('/customers/?page=1&per_page=100');
+  const [serverPage, setServerPage] = useState(1);
+  const [serverQuery, setServerQuery] = useState('');
+  const resource = useEndpoint(`/customers/?page=${serverPage}&per_page=25${serverQuery ? `&q=${encodeURIComponent(serverQuery)}` : ''}`);
+  const searchCustomers = useCallback((query) => { setServerQuery(query); setServerPage(1); }, []);
   const { show, toast } = useNotice();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -204,7 +223,7 @@ function CustomersPage() {
   ];
   return <>
     <PageTitle eyebrow="CUSTOMER RELATIONSHIPS" title="Customers" description="Customer accounts, contact details and delivery areas." action={<Button onClick={() => { setEditing(null); form.reset(); setOpen(true); }}><CirclePlus size={16} />Add customer</Button>} />
-    <DataTable columns={columns} rows={rows} loading={resource.loading} error={resource.error} onRetry={resource.refresh} searchHint="Search name, email or phone" emptyTitle="No customers yet" />
+    <DataTable columns={columns} rows={rows} loading={resource.loading} error={resource.error} onRetry={resource.refresh} searchHint="Search name, email or phone" emptyTitle="No customers yet" pageInfo={resource.data} onServerPageChange={setServerPage} onServerSearch={searchCustomers} />
     {open && <Modal title={editing ? 'Edit customer' : 'Add customer'} onClose={() => { setOpen(false); setEditing(null); }}><form className="form-grid" onSubmit={form.handleSubmit(saveCustomer)}>
       <FieldInput label="Full name" register={form.register('name', { required: 'Required', maxLength: 100 })} error={form.formState.errors.name?.message} />
       {!editing && <FieldInput label="Email" type="email" register={form.register('email', { required: 'Required', pattern: { value: /^\S+@\S+\.\S+$/, message: 'Enter a valid email' } })} error={form.formState.errors.email?.message} />}
@@ -274,7 +293,16 @@ async function editStaffArea(row, resource, show) {
 
 function ProductsPage({ role }) {
   const isAdmin = role === 'ADMIN';
-  const resource = useEndpoint(isAdmin ? '/products/all' : '/products/?page=1&per_page=100');
+  const [productPage, setProductPage] = useState(1);
+  const [productQuery, setProductQuery] = useState('');
+  const productQueryString = `page=${productPage}&per_page=25${productQuery ? `&q=${encodeURIComponent(productQuery)}` : ''}`;
+  const [catalogPage, setCatalogPage] = useState(1);
+  const [catalogQuery, setCatalogQuery] = useState('');
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [catalogCategory, setCatalogCategory] = useState('All');
+  const catalogQueryString = `page=${catalogPage}&per_page=12${catalogQuery ? `&q=${encodeURIComponent(catalogQuery)}` : ''}${catalogCategory !== 'All' ? `&category=${encodeURIComponent(catalogCategory)}` : ''}`;
+  const resource = useEndpoint(isAdmin ? `/products/manage?${productQueryString}` : `/products/?${catalogQueryString}`);
+  const categoryResource = useEndpoint('/products/categories');
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -282,11 +310,27 @@ function ProductsPage({ role }) {
   const [planChoices, setPlanChoices] = useState({});
   const [planDates, setPlanDates] = useState({});
   const [pendingItems, setPendingItems] = useState({});
+  const [cart, setCart] = useState(() => {
+    try { return JSON.parse(sessionStorage.getItem('milkroute-cart') || '[]'); } catch { return []; }
+  });
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [savedAddresses, setSavedAddresses] = useState([]);
+  const [selectedAddress, setSelectedAddress] = useState('');
+  const [deliveryDate, setDeliveryDate] = useState(() => offsetBusinessDate(1));
   const pendingRef = useRef(new Set());
-  const orderKeys = useRef({});
+  const cartOrderKey = useRef(sessionStorage.getItem('milkroute-cart-order-key'));
   const { show, toast } = useNotice();
-  const { register, handleSubmit, reset, formState: { errors } } = useForm({ defaultValues: { unit: 'litre', category: 'Milk', stock_qty: 0, reorder_level: 0 } });
-  const products = isAdmin ? resource.data || [] : resource.data?.items || [];
+  const { register, handleSubmit, reset, watch, formState: { errors } } = useForm({ defaultValues: { unit: 'litre', category: 'Milk', stock_qty: 0, reorder_level: 0 } });
+  const imagePreview = watch('image_url');
+  useEffect(() => { sessionStorage.setItem('milkroute-cart', JSON.stringify(cart)); }, [cart]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { setCatalogQuery(catalogSearch.trim()); setCatalogPage(1); }, 250);
+    return () => window.clearTimeout(timer);
+  }, [catalogSearch]);
+  const products = isAdmin ? resource.data?.items || [] : resource.data?.items || [];
+  const searchManagedProducts = useCallback((query) => { setProductQuery(query); setProductPage(1); }, []);
+  const categories = ['All', ...(categoryResource.data || [])];
+  const visibleProducts = products;
   const addProduct = async (values) => {
     setBusy(true);
     try {
@@ -297,15 +341,54 @@ function ProductsPage({ role }) {
     }
     catch (error) { show(error.message, 'error'); } finally { setBusy(false); }
   };
-  const placeOrder = async (product) => {
-    if (pendingRef.current.has(product.product_id)) return;
+  const addToCart = (product) => {
     const amount = Number(quantity[product.product_id] || 1);
     if (!Number.isFinite(amount) || amount <= 0) { show('Enter a valid quantity.', 'error'); return; }
-    pendingRef.current.add(product.product_id); setPendingItems((all) => ({ ...all, [product.product_id]: true }));
-    const key = orderKeys.current[product.product_id] || (orderKeys.current[product.product_id] = newIdempotencyKey());
-    try { await api.post('/orders/', { items: [{ product_id: product.product_id, quantity: amount }] }, { headers: { 'Idempotency-Key': key } }); show('Order placed. View it in order history.'); setQuantity((all) => ({ ...all, [product.product_id]: 1 })); delete orderKeys.current[product.product_id]; }
-    catch (error) { show(error.message, 'error'); }
-    finally { pendingRef.current.delete(product.product_id); setPendingItems((all) => ({ ...all, [product.product_id]: false })); }
+    if (Number.isFinite(Number(product.stock_qty)) && amount > Number(product.stock_qty)) {
+      show(`Only ${product.stock_qty} ${product.unit} currently available.`, 'error'); return;
+    }
+    const current = cart.find((item) => item.product.product_id === product.product_id);
+    if (Number.isFinite(Number(product.stock_qty)) && Number(current?.quantity || 0) + amount > Number(product.stock_qty)) {
+      show(`Only ${product.stock_qty} ${product.unit} currently available.`, 'error'); return;
+    }
+    cartOrderKey.current = null;
+    sessionStorage.removeItem('milkroute-cart-order-key');
+    setCart((items) => {
+      const existing = items.find((item) => item.product.product_id === product.product_id);
+      return existing
+        ? items.map((item) => item.product.product_id === product.product_id
+          ? { ...item, quantity: Number(item.quantity) + amount } : item)
+        : [...items, { product, quantity: amount }];
+    });
+    show(`${product.name} added to your cart.`);
+  };
+  const openCheckout = async () => {
+    try {
+      const rows = await api.get('/customers/me/addresses');
+      setSavedAddresses(rows);
+      setSelectedAddress(String(rows.find((row) => row.is_default)?.address_id || rows[0]?.address_id || ''));
+      setCheckoutOpen(true);
+    } catch (error) { show(error.message, 'error'); }
+  };
+  const checkout = async (event) => {
+    event.preventDefault();
+    if (!cart.length || pendingRef.current.has('checkout')) return;
+    pendingRef.current.add('checkout');
+    setPendingItems((all) => ({ ...all, checkout: true }));
+    const key = cartOrderKey.current || (cartOrderKey.current = newIdempotencyKey());
+    sessionStorage.setItem('milkroute-cart-order-key', key);
+    try {
+      const order = await api.post('/orders/', {
+        delivery_date: deliveryDate,
+        ...(selectedAddress ? { address_id: Number(selectedAddress) } : {}),
+        items: cart.map(({ product, quantity: amount }) => ({ product_id: product.product_id, quantity: Number(amount) })),
+      }, { headers: { 'Idempotency-Key': key } });
+      show(order.assignment_status === 'AWAITING_ASSIGNMENT'
+        ? `Order #${order.order_id} placed. The dairy team will confirm a delivery executive.`
+        : `Order #${order.order_id} placed for ${formatDate(order.delivery_date)}.`);
+      setCart([]); cartOrderKey.current = null; sessionStorage.removeItem('milkroute-cart-order-key'); sessionStorage.removeItem('milkroute-cart'); setCheckoutOpen(false); resource.refresh();
+    } catch (error) { show(error.message, 'error'); }
+    finally { pendingRef.current.delete('checkout'); setPendingItems((all) => ({ ...all, checkout: false })); }
   };
   const subscribe = async (product) => {
     if (pendingRef.current.has(product.product_id)) return;
@@ -318,27 +401,73 @@ function ProductsPage({ role }) {
         plan_type: planChoices[product.product_id] || 'DAILY', ...(dates.start_date ? { start_date: dates.start_date } : {}),
         ...(dates.end_date ? { end_date: dates.end_date } : {}) });
       show(`${(planChoices[product.product_id] || 'DAILY').toLowerCase()} subscription started.`);
+      resource.refresh();
     }
     catch (error) { show(error.message, 'error'); }
     finally { pendingRef.current.delete(product.product_id); setPendingItems((all) => ({ ...all, [product.product_id]: false })); }
   };
   const columns = [
-    { key: 'name', label: 'Product', render: (row) => <div className="table-person"><span className="product-mark"><Milk size={17} /></span><span><strong>{row.name}</strong><small>{row.category}</small></span></div> },
+    { key: 'name', label: 'Product', render: (row) => <div className="table-person"><ProductImage product={row} className="product-mark" /><span><strong>{row.name}</strong><small>{row.category}</small></span></div> },
     { key: 'unit', label: 'Unit' }, { key: 'price_per_unit', label: 'Price', render: (row) => money(row.price_per_unit) },
     { key: 'stock_qty', label: 'In stock', render: (row) => `${row.stock_qty} ${row.unit}` },
     { key: 'is_active', label: 'Status', render: (row) => <StatusBadge value={row.is_active ? (row.available === false || Number(row.stock_qty) <= 0 ? 'OUT_OF_STOCK' : 'ACTIVE') : 'INACTIVE'} /> },
     ...(isAdmin ? [{ key: 'actions', label: '', searchable: false, render: (row) => <div className="table-actions"><Button variant="quiet" onClick={() => { setEditing(row); reset(row); setOpen(true); }}>Edit</Button><Button variant="quiet" onClick={() => toggleProduct(row, resource, show)}>{row.is_active ? 'Deactivate' : 'Reactivate'}</Button></div> }] : [
       { key: 'quantity', label: 'Qty', searchable: false, render: (row) => <input className="table-quantity" type="number" min="0.01" step="0.01" aria-label={`Quantity of ${row.name}`} value={quantity[row.product_id] ?? 1} onChange={(event) => setQuantity((all) => ({ ...all, [row.product_id]: event.target.value }))} /> },
       { key: 'frequency', label: 'Plan', searchable: false, render: (row) => <div className="plan-fields"><select className="table-select" aria-label={`Delivery frequency for ${row.name}`} value={planChoices[row.product_id] || 'DAILY'} onChange={(event) => setPlanChoices((all) => ({ ...all, [row.product_id]: event.target.value }))}><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option><option value="MONTHLY">Monthly</option></select><input className="table-select" type="date" aria-label={`Start date for ${row.name}`} value={planDates[row.product_id]?.start_date || ''} onChange={(event) => setPlanDates((all) => ({ ...all, [row.product_id]: { ...all[row.product_id], start_date: event.target.value } }))} /><input className="table-select" type="date" aria-label={`End date for ${row.name}`} value={planDates[row.product_id]?.end_date || ''} onChange={(event) => setPlanDates((all) => ({ ...all, [row.product_id]: { ...all[row.product_id], end_date: event.target.value } }))} /></div> },
-      { key: 'actions', label: 'Order / Subscribe', searchable: false, render: (row) => <div className="table-actions"><Button variant="quiet" disabled={!row.available || pendingItems[row.product_id]} onClick={() => placeOrder(row)}>{pendingItems[row.product_id] ? 'Working…' : 'Order'}</Button><Button variant="quiet" disabled={!row.available || pendingItems[row.product_id]} onClick={() => subscribe(row)}>Subscribe</Button></div> },
+      { key: 'actions', label: 'Order / Subscribe', searchable: false, render: (row) => <div className="table-actions"><Button variant="quiet" disabled={!row.available || pendingItems[row.product_id]} onClick={() => addToCart(row)}>Add to cart</Button><Button variant="quiet" disabled={!row.available || pendingItems[row.product_id]} onClick={() => subscribe(row)}>Subscribe</Button></div> },
     ]),
   ];
   return <>
     <PageTitle eyebrow={isAdmin ? 'CATALOGUE & PRICING' : 'FRESH FROM THE DAIRY'} title={isAdmin ? 'Products' : 'Browse products'} description={isAdmin ? 'Manage product names, categories, units and prices.' : 'Choose a one-time order or start a daily recurring delivery.'} action={isAdmin ? <Button onClick={() => { setEditing(null); reset({ unit: 'litre', category: 'Milk', stock_qty: 0, reorder_level: 0 }); setOpen(true); }}><CirclePlus size={16} />Add product</Button> : <Button variant="outline" onClick={resource.refresh}><RefreshCw size={16} />Refresh</Button>} />
-    {!isAdmin && <div className="callout callout-soft"><Milk size={18} /><span>Current catalogue and availability are loaded from your dairy. Orders use server-side pricing.</span></div>}
-    <DataTable columns={columns} rows={products} loading={resource.loading} error={resource.error} onRetry={resource.refresh} searchHint="Search product or category" emptyTitle="No products available" />
+    {!isAdmin && <>
+      <section className="catalog-intro" aria-label="Browse the product catalogue">
+        <div className="catalog-intro-copy"><span className="eyebrow">FRESH, EVERY DAY</span><h2>Goodness from your local dairy.</h2><p>Choose what you need today or set up a regular delivery to your door.</p></div>
+        <div className="catalog-intro-mark" aria-hidden="true"><Milk size={42} strokeWidth={1.4} /></div>
+      </section>
+      <div className="catalog-toolbar">
+        <label className="catalog-search"><Search size={17} aria-hidden="true" /><span className="sr-only">Search products</span><input value={catalogSearch} onChange={(event) => setCatalogSearch(event.target.value)} placeholder="Search milk, curd, paneer…" /></label>
+        <div className="catalog-categories" aria-label="Filter by category">{categories.map((category) => <button key={category} type="button" aria-pressed={catalogCategory === category} className={catalogCategory === category ? 'catalog-category-active' : ''} onClick={() => { setCatalogCategory(category); setCatalogPage(1); }}>{category}</button>)}</div>
+        {!isAdmin && <label className="catalog-delivery-date"><CalendarDays size={16} aria-hidden="true" /><span>One-time order delivery date</span><input type="date" min={offsetBusinessDate(1)} max={offsetBusinessDate(60)} value={deliveryDate} onChange={(event) => setDeliveryDate(event.target.value)} /></label>}
+      </div>
+      {resource.loading ? <Spinner /> : resource.error ? <ErrorState message={resource.error} onRetry={resource.refresh} /> : visibleProducts.length ? <div className="catalog-grid">
+        {visibleProducts.map((product, index) => {
+          const available = product.available !== false && product.is_active !== false;
+          return <article className="catalog-card" key={product.product_id} style={{ '--card-index': index }}>
+            <div className={`catalog-art catalog-art-${index % 4}`}><ProductImage product={product} className="catalog-product-icon" /><span className={`catalog-availability ${available ? '' : 'catalog-sold-out'}`}><i />{available ? 'Fresh & available' : 'Currently unavailable'}</span></div>
+            <div className="catalog-card-body"><div className="catalog-card-heading"><div><span className="catalog-category-label">{product.category || 'Dairy'}</span><h2>{product.name}</h2></div><span className="catalog-unit">per {product.unit}</span></div>
+              {product.description && <p className="catalog-description">{product.description}</p>}
+              <div className="catalog-price-row"><strong>{money(product.price_per_unit)}</strong><span>per {product.unit}</span><span className="catalog-stock">{available ? (product.stock_qty != null ? `${product.stock_qty} ${product.unit} in stock` : 'Available now') : 'Restocking soon'}</span></div>
+              <label className="catalog-quantity">Quantity <span><input type="number" min="0.01" step="0.01" aria-label={`Quantity of ${product.name}`} value={quantity[product.product_id] ?? 1} onChange={(event) => setQuantity((all) => ({ ...all, [product.product_id]: event.target.value }))} /> {product.unit}</span></label>
+              <label className="catalog-plan">Recurring delivery <select aria-label={`Subscription frequency for ${product.name}`} value={planChoices[product.product_id] || 'DAILY'} onChange={(event) => setPlanChoices((all) => ({ ...all, [product.product_id]: event.target.value }))}><option value="DAILY">Every day</option><option value="WEEKLY">Weekly</option><option value="MONTHLY">Monthly</option></select></label>
+              <div className="catalog-actions"><Button variant="outline" disabled={!available || pendingItems[product.product_id]} onClick={() => addToCart(product)}><ShoppingCart size={16} />Add to cart</Button><Button disabled={!available || pendingItems[product.product_id]} onClick={() => subscribe(product)}><CalendarDays size={16} />{pendingItems[product.product_id] ? 'Please wait…' : 'Subscribe'}</Button></div>
+            </div>
+          </article>;
+        })}
+      </div> : <EmptyState title={catalogQuery || catalogCategory !== 'All' ? 'No matching products' : 'No products available yet'}>{catalogQuery || catalogCategory !== 'All' ? 'Try another search or category.' : 'The dairy team has not published products yet. Once an administrator adds available products, they will appear here.'}</EmptyState>}
+      {resource.data?.pages > 1 && <nav className="catalog-pagination" aria-label="Product catalogue pages"><Button variant="outline" disabled={catalogPage <= 1} onClick={() => setCatalogPage((page) => page - 1)}>Previous</Button><span>Page {catalogPage} of {resource.data.pages} · {resource.data.total} products</span><Button variant="outline" disabled={catalogPage >= resource.data.pages} onClick={() => setCatalogPage((page) => page + 1)}>Next</Button></nav>}
+      {cart.length > 0 && <section className="cart-summary" aria-label="Shopping cart">
+        <div><span className="eyebrow">YOUR BASKET</span><h2>{cart.length} {cart.length === 1 ? 'product' : 'products'} · {money(cart.reduce((sum, item) => sum + Number(item.product.price_per_unit) * Number(item.quantity), 0))}</h2>
+          <ul>{cart.map((item) => <li key={item.product.product_id}><span>{item.product.name} · {item.quantity} {item.product.unit}</span><span>{money(Number(item.product.price_per_unit) * Number(item.quantity))}</span>
+            <input className="cart-quantity" type="number" min="0.01" step="0.01" aria-label={`Cart quantity for ${item.product.name}`} value={item.quantity} onChange={(event) => { cartOrderKey.current = null; sessionStorage.removeItem('milkroute-cart-order-key'); setCart((rows) => rows.map((row) => row.product.product_id === item.product.product_id ? { ...row, quantity: event.target.value } : row)); }} />
+            <button type="button" className="icon-button" aria-label={`Remove ${item.product.name}`} onClick={() => { cartOrderKey.current = null; sessionStorage.removeItem('milkroute-cart-order-key'); setCart((rows) => rows.filter((row) => row.product.product_id !== item.product.product_id)); }}><Trash2 size={16} /></button>
+          </li>)}</ul>
+        </div><Button onClick={openCheckout}><ShoppingCart size={16} />Review and checkout</Button>
+      </section>}
+      <p className="catalog-trust-note"><Check size={14} />Live prices and availability · Orders confirmed securely by your dairy</p>
+    </>}
+    {isAdmin && <DataTable columns={columns} rows={products} loading={resource.loading} error={resource.error} onRetry={resource.refresh} searchHint="Search product or category" emptyTitle="No products available" pageInfo={resource.data} onServerPageChange={setProductPage} onServerSearch={searchManagedProducts} />}
+    {checkoutOpen && <Modal title="Review your order" onClose={() => { if (!pendingItems.checkout) setCheckoutOpen(false); }}><form className="form-grid" onSubmit={checkout}>
+      <div className="checkout-lines">{cart.map(({ product, quantity: amount }) => <div key={product.product_id}><span>{product.name} × {amount} {product.unit}</span><strong>{money(Number(product.price_per_unit) * Number(amount))}</strong></div>)}</div>
+      <p className="checkout-total">Estimated total <strong>{money(cart.reduce((sum, item) => sum + Number(item.product.price_per_unit) * Number(item.quantity || 0), 0))}</strong><small>Final price and availability are confirmed by the server.</small></p>
+      <FormField label="Delivery address"><select className="field" value={selectedAddress} onChange={(event) => setSelectedAddress(event.target.value)}><option value="">Use my default account address</option>{savedAddresses.map((address) => <option key={address.address_id} value={address.address_id}>{address.label} · {address.address}, {address.area}</option>)}</select></FormField>
+      <FormField label="Delivery date"><input className="field" type="date" min={offsetBusinessDate(1)} max={offsetBusinessDate(60)} value={deliveryDate} onChange={(event) => setDeliveryDate(event.target.value)} required /></FormField>
+      <div className="form-actions"><Button type="button" variant="outline" disabled={pendingItems.checkout} onClick={() => setCheckoutOpen(false)}>Continue shopping</Button><Button type="submit" disabled={pendingItems.checkout || !cart.length}>{pendingItems.checkout ? 'Placing order…' : 'Place order'}</Button></div>
+    </form></Modal>}
     {open && <Modal title={editing ? 'Edit product' : 'Add a product'} onClose={() => { setOpen(false); setEditing(null); }}><form className="form-grid" onSubmit={handleSubmit(addProduct)}>
       <FieldInput label="Product name" register={register('name', { required: 'Required', maxLength: 100 })} error={errors.name?.message} />
+      <FieldInput label="Product description" register={register('description', { maxLength: { value: 500, message: 'Use 500 characters or fewer' } })} error={errors.description?.message} maxLength={500} placeholder="A short description customers will see" />
+      <FieldInput label="Product image URL or `/products/` asset" register={register('image_url', { maxLength: { value: 500, message: 'Use 500 characters or fewer' }, validate: (value) => !value || value.startsWith('https://') || /^\/products\/[A-Za-z0-9][A-Za-z0-9_.-]{0,100}\.(webp|png|jpe?g)$/i.test(value) || 'Use a public HTTPS image URL or /products/ image asset' })} error={errors.image_url?.message} maxLength={500} placeholder="/products/cow-milk.webp" />
+      {imagePreview?.startsWith('https://') && <div className="product-image-preview"><ProductImage product={{ name: watch('name') || 'Product image preview', image_url: imagePreview }} className="product-preview-image" /><span>Customer catalogue preview</span></div>}
       <FieldInput label="Category" register={register('category', { required: 'Required', maxLength: 50 })} error={errors.category?.message} />
       <FieldInput label="Unit (litre, kg, pack…)" register={register('unit', { required: 'Required', maxLength: 20 })} error={errors.unit?.message} />
       <FieldInput label="Price per unit (₹)" type="number" step="0.01" min="0.01" register={register('price_per_unit', { required: 'Required', min: { value: 0.01, message: 'Price must be positive' } })} error={errors.price_per_unit?.message} />
@@ -347,6 +476,13 @@ function ProductsPage({ role }) {
       <div className="form-actions"><Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button><SubmitButton busy={busy}>{editing ? 'Save product' : 'Create product'}</SubmitButton></div>
     </form></Modal>}{toast}
   </>;
+}
+
+function ProductImage({ product, className = '' }) {
+  return <span className={`product-image-wrap ${className}`} aria-hidden="true">
+    <Milk className="product-image-fallback" size={20} strokeWidth={1.7} />
+    {product.image_url && <img src={product.image_url} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onLoad={(event) => { const fallback = event.currentTarget.parentElement.querySelector('.product-image-fallback'); if (fallback) fallback.hidden = true; }} onError={(event) => { event.currentTarget.hidden = true; const fallback = event.currentTarget.parentElement.querySelector('.product-image-fallback'); if (fallback) fallback.hidden = false; }} />}
+  </span>;
 }
 
 async function toggleProduct(row, resource, show) {
@@ -411,19 +547,27 @@ function InventoryPage() {
 
 function OrdersPage({ role }) {
   const isAdmin = role === 'ADMIN';
-  const resource = useEndpoint(isAdmin ? '/orders/?page=1&per_page=100' : '/orders/mine?page=1&per_page=100');
+  const [serverPage, setServerPage] = useState(1);
+  const [serverQuery, setServerQuery] = useState('');
+  const [serverStatus, setServerStatus] = useState('');
+  const queryString = `page=${serverPage}&per_page=25${serverQuery ? `&q=${encodeURIComponent(serverQuery)}` : ''}${serverStatus ? `&status=${serverStatus}` : ''}`;
+  const resource = useEndpoint(isAdmin ? `/orders/?${queryString}` : `/orders/mine?${queryString}`);
+  const searchOrders = useCallback((query) => { setServerQuery(query); setServerPage(1); }, []);
+  const filterOrders = useCallback((filters) => { setServerStatus(filters.status || ''); setServerPage(1); }, []);
   const rows = isAdmin ? resource.data?.items || [] : resource.data?.items || [];
   const { show, toast } = useNotice();
   const columns = [
-    { key: 'order_id', label: 'Order' }, ...(isAdmin ? [{ key: 'user_id', label: 'Customer ID' }] : []),
+    { key: 'order_id', label: 'Order' }, ...(isAdmin ? [{ key: 'customer_name', label: 'Customer' }] : []),
     { key: 'created_at', label: 'Placed', render: (row) => formatDate(row.created_at) },
+    { key: 'delivery_date', label: 'Delivery', render: (row) => row.delivery_date ? formatDate(row.delivery_date) : 'Not scheduled' },
     { key: 'items', label: 'Items', render: (row) => row.items?.map((item) => `${item.product_name} × ${item.quantity}`).join(', ') || '—' },
     { key: 'total_amount', label: 'Total', render: (row) => money(row.total_amount) },
     { key: 'status', label: 'Status', render: (row) => <StatusBadge value={row.status} /> },
-    ...(isAdmin ? [{ key: 'actions', label: 'Action', searchable: false, render: (row) => row.status === 'CONFIRMED' ? <div className="table-actions"><Button variant="quiet" onClick={() => changeOrder(row, 'FULFILLED', resource, show)}>Fulfil</Button><Button variant="danger-quiet" onClick={() => changeOrder(row, 'CANCELLED', resource, show)}>Cancel</Button></div> : '—' }] : []),
+    { key: 'assignment_status', label: 'Delivery assignment', render: (row) => <StatusBadge value={row.assignment_status || 'ASSIGNED'} /> },
+    ...(isAdmin ? [{ key: 'actions', label: 'Action', searchable: false, render: (row) => row.status === 'CONFIRMED' ? <div className="table-actions"><Button variant="danger-quiet" onClick={() => changeOrder(row, 'CANCELLED', resource, show)}>Cancel order</Button></div> : '—' }] : [{ key: 'actions', label: 'Action', searchable: false, render: (row) => row.status === 'CONFIRMED' && row.delivery_date > businessToday() ? <Button variant="danger-quiet" onClick={() => changeOrder(row, 'CANCELLED', resource, show)}>Cancel order</Button> : '—' }]),
   ];
-  return <><PageTitle eyebrow={isAdmin ? 'SALES OPERATIONS' : 'YOUR PURCHASES'} title={isAdmin ? 'Orders' : 'Order history'} description={isAdmin ? 'Review, fulfil or cancel confirmed customer orders.' : 'Every order and its current status.'} action={<Button variant="outline" onClick={resource.refresh}><RefreshCw size={16} />Refresh</Button>} />
-    <DataTable columns={columns} rows={rows} loading={resource.loading} error={resource.error} onRetry={resource.refresh} searchHint="Search order and status" emptyTitle="No orders yet" filters={[{ key: 'status', label: 'status', options: ['CONFIRMED', 'FULFILLED', 'CANCELLED'].map((value) => ({ value, label: value })) }]} />{toast}</>;
+  return <><PageTitle eyebrow={isAdmin ? 'SALES OPERATIONS' : 'YOUR PURCHASES'} title={isAdmin ? 'Orders' : 'Order history'} description={isAdmin ? 'Review orders and delivery assignments. Orders are fulfilled after every delivery is QR-confirmed.' : 'Every order, planned delivery date, and current status.'} action={<Button variant="outline" onClick={resource.refresh}><RefreshCw size={16} />Refresh</Button>} />
+    <DataTable columns={columns} rows={rows} loading={resource.loading} error={resource.error} onRetry={resource.refresh} searchHint="Search order and status" emptyTitle="No orders yet" filters={[{ key: 'status', label: 'status', options: ['CONFIRMED', 'FULFILLED', 'CANCELLED'].map((value) => ({ value, label: value })) }]} pageInfo={resource.data} onServerPageChange={setServerPage} onServerSearch={searchOrders} onServerFilters={filterOrders} />{toast}</>;
 }
 
 async function changeOrder(row, status, resource, show) {
@@ -435,10 +579,16 @@ async function changeOrder(row, status, resource, show) {
 
 function SubscriptionsPage({ role }) {
   const isAdmin = role === 'ADMIN';
-  const resource = useEndpoint(isAdmin ? '/subscriptions/all' : '/subscriptions/mine');
+  const [serverPage, setServerPage] = useState(1);
+  const [serverQuery, setServerQuery] = useState('');
+  const [serverStatus, setServerStatus] = useState('');
+  const queryString = `page=${serverPage}&per_page=25${serverQuery ? `&q=${encodeURIComponent(serverQuery)}` : ''}${serverStatus ? `&status=${serverStatus}` : ''}`;
+  const resource = useEndpoint(isAdmin ? `/subscriptions/all?${queryString}` : `/subscriptions/mine?${queryString}`);
+  const searchSubscriptions = useCallback((query) => { setServerQuery(query); setServerPage(1); }, []);
+  const filterSubscriptions = useCallback((filters) => { setServerStatus(filters.status || ''); setServerPage(1); }, []);
   const { show, toast } = useNotice();
   const columns = [
-    { key: 'sub_id', label: 'Plan' }, ...(isAdmin ? [{ key: 'user_id', label: 'Customer ID' }] : []),
+    { key: 'sub_id', label: 'Plan' }, ...(isAdmin ? [{ key: 'customer_name', label: 'Customer' }] : []),
     { key: 'product', label: 'Product' }, { key: 'quantity', label: 'Qty / day' },
     { key: 'unit_price', label: 'Rate', render: (row) => money(row.unit_price) },
     { key: 'plan_type', label: 'Frequency' }, { key: 'start_date', label: 'Starts', render: (row) => formatDate(row.start_date) },
@@ -446,7 +596,7 @@ function SubscriptionsPage({ role }) {
     { key: 'actions', label: 'Manage', searchable: false, render: (row) => isAdmin ? <AdminSubscriptionActions row={row} refresh={resource.refresh} show={show} /> : <SubscriptionActions row={row} refresh={resource.refresh} show={show} /> },
   ];
   return <><PageTitle eyebrow="RECURRING DELIVERY" title={isAdmin ? 'Subscriptions' : 'My subscriptions'} description={isAdmin ? 'Review active, paused and ended delivery plans.' : 'Pause, resume, skip a delivery or change your plan quantity.'} action={<Button variant="outline" onClick={resource.refresh}><RefreshCw size={16} />Refresh</Button>} />
-    <DataTable columns={columns} rows={resource.data || []} loading={resource.loading} error={resource.error} onRetry={resource.refresh} searchHint="Search by product or status" emptyTitle="No subscriptions yet" filters={[{ key: 'status', label: 'status', options: ['ACTIVE', 'PAUSED', 'CANCELLED'].map((value) => ({ value, label: value })) }]} />{toast}</>;
+    <DataTable columns={columns} rows={resource.data?.items || []} loading={resource.loading} error={resource.error} onRetry={resource.refresh} searchHint="Search by product or status" emptyTitle="No subscriptions yet" filters={[{ key: 'status', label: 'status', options: ['ACTIVE', 'PAUSED', 'CANCELLED'].map((value) => ({ value, label: value })) }]} pageInfo={resource.data} onServerPageChange={setServerPage} onServerSearch={searchSubscriptions} onServerFilters={filterSubscriptions} />{toast}</>;
 }
 
 function SubscriptionActions({ row, refresh, show }) {
@@ -499,11 +649,13 @@ function CustomerDeliveries() {
   const resource = useEndpoint('/deliveries/mine');
   const { show, toast } = useNotice();
   const columns = [
-    { key: 'date', label: 'Date', render: (row) => formatDate(row.date) }, { key: 'product', label: 'Product' },
+    { key: 'date', label: 'Date', render: (row) => formatDate(row.date) },
+    { key: 'source', label: 'Type', render: (row) => row.order_id ? `Order #${row.order_id}` : 'Subscription' },
+    { key: 'product', label: 'Product' },
     { key: 'quantity', label: 'Quantity' }, { key: 'status', label: 'Status', render: (row) => <StatusBadge value={row.status} /> },
     { key: 'qr', label: 'Delivery QR', searchable: false, render: (row) => row.status === 'PENDING' ? <Button variant="quiet" onClick={() => api.download(`/deliveries/${row.delivery_id}/qr.png`, `delivery-${row.delivery_id}.png`).catch((error) => show(error.message, 'error'))}>Download QR</Button> : '—' },
   ];
-  return <><PageTitle eyebrow="DOORSTEP SCHEDULE" title="Delivery schedule" description="See upcoming and completed deliveries for your subscriptions." action={<Button variant="outline" onClick={resource.refresh}><RefreshCw size={16} />Refresh</Button>} /><DataTable columns={columns} rows={resource.data || []} loading={resource.loading} error={resource.error} onRetry={resource.refresh} emptyTitle="No delivery schedule yet" filters={[{ key: 'status', label: 'status', options: ['PENDING', 'DELIVERED', 'FAILED', 'SKIPPED', 'EXPIRED'].map((value) => ({ value, label: value })) }]} />{toast}</>;
+  return <><PageTitle eyebrow="DOORSTEP SCHEDULE" title="Delivery schedule" description="See upcoming one-time orders and recurring subscription drops." action={<Button variant="outline" onClick={resource.refresh}><RefreshCw size={16} />Refresh</Button>} /><DataTable columns={columns} rows={resource.data || []} loading={resource.loading} error={resource.error} onRetry={resource.refresh} emptyTitle="No delivery schedule yet" filters={[{ key: 'status', label: 'status', options: ['PENDING', 'DELIVERED', 'FAILED', 'SKIPPED', 'EXPIRED'].map((value) => ({ value, label: value })) }]} />{toast}</>;
 }
 
 function AdminDeliveries() {
@@ -514,9 +666,12 @@ function AdminDeliveries() {
   const { show, toast } = useNotice();
   const columns = [
     { key: 'customer', label: 'Customer', render: (row) => <div className="table-person"><span className="mini-avatar"><UserGlyph /></span><span><strong>{row.customer}</strong><small>{row.phone} · {row.area}</small></span></div> },
-    { key: 'address', label: 'Delivery address' }, { key: 'product', label: 'Product' }, { key: 'quantity', label: 'Qty' },
+    { key: 'address', label: 'Delivery address' },
+    { key: 'source', label: 'Source', render: (row) => row.order_id ? `Order #${row.order_id}` : 'Subscription' },
+    { key: 'product', label: 'Product' }, { key: 'quantity', label: 'Qty' },
     { key: 'status', label: 'Status', render: (row) => <StatusBadge value={row.status} /> },
     { key: 'exec_id', label: 'Assigned to', render: (row) => <select className="table-select" aria-label={`Assign ${row.customer}`} value={row.exec_id || ''} onChange={(event) => assignDelivery(row, event.target.value, resource, show)}><option value="">Unassigned</option>{(executives.data || []).filter((exec) => exec.is_active).map((exec) => <option key={exec.exec_id} value={exec.exec_id}>{exec.name} · {exec.area}</option>)}</select> },
+    { key: 'recovery', label: 'Recovery', searchable: false, render: (row) => ['FAILED', 'EXPIRED'].includes(row.status) ? <Button variant="quiet" onClick={() => retryDelivery(row, resource, show)}>Retry tomorrow</Button> : '—' },
   ];
   const generate = async () => {
     setGenerating(true);
@@ -528,7 +683,7 @@ function AdminDeliveries() {
     finally { setGenerating(false); }
   };
   return <><PageTitle eyebrow="ROUTE OPERATIONS" title="Delivery management" description="Review the daily route and assign work to executives by area." action={<Button variant="outline" onClick={() => { resource.refresh(); executives.refresh(); }}><RefreshCw size={16} />Refresh</Button>} />
-    <div className="filter-strip"><label className="date-filter">Delivery date<input className="field" type="date" value={day} onChange={(event) => setDay(event.target.value)} /></label><span className="text-pill">{resource.data?.length || 0} scheduled</span><Button disabled={generating} onClick={generate}>{generating ? 'Generating…' : 'Generate schedule'}</Button><Button variant="outline" onClick={() => api.download(`/reports/delivery-schedule?date=${day}`, `delivery-schedule-${day}.pdf`).catch((error) => show(error.message, 'error'))}><ArrowDownToLine size={16} />Download PDF</Button></div>
+    <div className="filter-strip"><label className="date-filter">Delivery date<input className="field" type="date" value={day} onChange={(event) => setDay(event.target.value)} /></label><span className="text-pill">{resource.data?.length || 0} scheduled</span><Button disabled={generating} onClick={generate}>{generating ? 'Generating…' : 'Generate subscriptions'}</Button><Button variant="outline" onClick={() => api.download(`/reports/delivery-schedule?date=${day}`, `delivery-schedule-${day}.pdf`).catch((error) => show(error.message, 'error'))}><ArrowDownToLine size={16} />Download PDF</Button></div>
     <DataTable columns={columns} rows={resource.data || []} loading={resource.loading} error={resource.error} onRetry={resource.refresh} searchHint="Search customer, product or area" emptyTitle="No deliveries for this date" />{toast}</>;
 }
 
@@ -538,6 +693,14 @@ async function assignDelivery(row, execId, resource, show) {
   if (!execId) { show('Select an active delivery executive.', 'error'); resource.refresh(); return; }
   try { await api.patch(`/deliveries/${row.delivery_id}/assignment`, { exec_id: Number(execId) }); show(`Delivery assigned to ${execId}.`); resource.refresh(); }
   catch (error) { show(error.message, 'error'); resource.refresh(); }
+}
+
+async function retryDelivery(row, resource, show) {
+  try {
+    const result = await api.post(`/deliveries/${row.delivery_id}/retry`, {});
+    show(`Delivery re-assigned for ${formatDate(result.scheduled_date)}.`);
+    resource.refresh();
+  } catch (error) { show(error.message, 'error'); }
 }
 
 function DeliveryToday() {
@@ -557,7 +720,7 @@ function DeliveryToday() {
       <div className="stats-grid"><StatCard label="Assigned stops" value={resource.data?.length || 0} detail="Today's route" icon={Truck} /><StatCard label="Delivered" value={done} detail="Confirmed today" icon={Check} tone="blue" /><StatCard label="Still pending" value={pending} detail="Awaiting completion" icon={Clock3} tone="gold" /></div>
       {resource.data?.length ? <div className="delivery-list">{resource.data.map((delivery, index) => <Surface key={delivery.delivery_id} className="delivery-card">
         <div className="route-index">{String(index + 1).padStart(2, '0')}</div><div className="delivery-main"><div className="delivery-card-title"><div><span className="eyebrow">{delivery.area}</span><h2>{delivery.customer}</h2></div><StatusBadge value={delivery.status} /></div>
-          <div className="delivery-details"><div><span>ADDRESS</span><strong>{delivery.address}</strong></div><div><span>PRODUCT</span><strong>{delivery.product} · {delivery.quantity}</strong></div><div><span>CONTACT</span><strong>{delivery.phone}</strong></div></div>
+          <div className="delivery-details"><div><span>ADDRESS</span><strong>{delivery.address}</strong></div><div><span>PRODUCT</span><strong>{delivery.product} · {delivery.quantity}</strong></div><div><span>CONTACT</span><strong>{delivery.phone}</strong></div>{delivery.order_id && <div><span>ORDER</span><strong>#{delivery.order_id}</strong></div>}</div>
           {delivery.status === 'PENDING' && <div className="delivery-controls">{failingId === delivery.delivery_id ? <div className="exception-form"><input className="field" value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Reason for exception" aria-label="Reason for failed delivery" /><Button variant="danger" onClick={() => fail(delivery)}>Submit exception</Button><Button variant="outline" onClick={() => { setFailingId(null); setReason(''); }}>Cancel</Button></div> : <Button variant="danger-quiet" onClick={() => setFailingId(delivery.delivery_id)}>Report failed delivery</Button>}</div>}
         </div>
       </Surface>)}</div> : <EmptyState title="No stops assigned today">Your route is clear. Refresh later for new assignments.</EmptyState>}
@@ -568,6 +731,7 @@ function DeliveryHistory() {
   const resource = useEndpoint('/deliveries/history');
   const columns = [
     { key: 'scheduled_date', label: 'Date', render: (row) => formatDate(row.scheduled_date) },
+    { key: 'source', label: 'Source', render: (row) => row.order_id ? `Order #${row.order_id}` : 'Subscription' },
     { key: 'customer', label: 'Customer' }, { key: 'address', label: 'Address' },
     { key: 'product', label: 'Product' }, { key: 'quantity', label: 'Qty' },
     { key: 'status', label: 'Result', render: (row) => <StatusBadge value={row.status} /> },
@@ -892,7 +1056,9 @@ function VerifyPage() {
   const { register, handleSubmit, setValue, formState: { errors } } = useForm();
   useEffect(() => {
     let scanner;
-    try {
+    let cancelled = false;
+    import('html5-qrcode').then(({ Html5QrcodeScanner }) => {
+      if (cancelled) return;
       scanner = new Html5QrcodeScanner('dairyflow-qr-reader', { fps: 8, qrbox: { width: 230, height: 230 }, aspectRatio: 1 }, false);
       scanner.render((value) => {
         try {
@@ -901,8 +1067,10 @@ function VerifyPage() {
           else setScannerError('This QR code is not a Milkroute delivery code.');
         } catch { setScannerError('This QR code is not a Milkroute delivery code.'); }
       }, () => {});
-    } catch (error) { setScannerError(`Camera scanner unavailable: ${error.message}`); }
-    return () => { if (scanner) scanner.clear().catch(() => {}); };
+    }).catch((error) => {
+      if (!cancelled) setScannerError(`Camera scanner unavailable: ${error.message}`);
+    });
+    return () => { cancelled = true; if (scanner) scanner.clear().catch(() => {}); };
   }, [setValue]);
   const verify = async (data) => {
     setBusy(true);

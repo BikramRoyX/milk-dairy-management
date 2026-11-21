@@ -80,6 +80,8 @@ class Product(db.Model):
                       db.Index('ix_products_category_active', 'category', 'is_active'))
     product_id = generated_id_column()
     name = db.Column(db.String(100), nullable=False)
+    description = db.Column(db.String(500))
+    image_url = db.Column(db.String(500))
     price_per_unit = db.Column(db.Numeric(10, 2), nullable=False)
     unit = db.Column(db.String(20), nullable=False)
     category = db.Column(db.String(50), nullable=False)
@@ -128,9 +130,15 @@ class DeliveryExec(db.Model):
 class Delivery(db.Model):
     __tablename__ = 'deliveries'
     __table_args__ = (db.UniqueConstraint('sub_id', 'scheduled_date', name='uq_sub_date'),
+                      db.UniqueConstraint('order_item_id', name='uq_delivery_order_item'),
+                      db.CheckConstraint(
+                          '(sub_id IS NOT NULL AND order_item_id IS NULL) OR '
+                          '(sub_id IS NULL AND order_item_id IS NOT NULL)',
+                          name='ck_delivery_exactly_one_source'),
                       db.Index('ix_deliveries_exec_date_status', 'exec_id', 'scheduled_date', 'status'))
     delivery_id = generated_id_column()
-    sub_id = db.Column(db.Integer, db.ForeignKey('subscriptions.sub_id'), nullable=False)
+    sub_id = db.Column(db.Integer, db.ForeignKey('subscriptions.sub_id'))
+    order_item_id = db.Column(db.Integer, db.ForeignKey('order_items.item_id'))
     exec_id = db.Column(db.Integer, db.ForeignKey('delivery_execs.exec_id'))
     scheduled_date = db.Column(db.Date, nullable=False)
     status = db.Column(enum_values('ck_deliveries_status_enum', 'PENDING', 'DELIVERED', 'FAILED', 'SKIPPED', 'EXPIRED'), nullable=False, default='PENDING')
@@ -140,6 +148,7 @@ class Delivery(db.Model):
     exception_reason = db.Column(db.String(240))
     confirmed_at = db.Column(UTCDateTime())
     subscription = db.relationship('Subscription')
+    order_item = db.relationship('OrderItem', back_populates='delivery')
     executive = db.relationship('DeliveryExec')
 
 
@@ -160,7 +169,8 @@ class Order(db.Model):
     created_at = db.Column(UTCDateTime(), nullable=False, default=utc_now)
     user = db.relationship('User')
     address = db.relationship('CustomerAddress')
-    items = db.relationship('OrderItem', cascade='all, delete-orphan', order_by='OrderItem.item_id')
+    items = db.relationship('OrderItem', cascade='all, delete-orphan', order_by='OrderItem.item_id',
+                             back_populates='order')
 
 
 class OrderItem(db.Model):
@@ -174,6 +184,9 @@ class OrderItem(db.Model):
     quantity = db.Column(db.Numeric(8, 2), nullable=False)
     unit_price = db.Column(db.Numeric(10, 2), nullable=False)
     line_total = db.Column(db.Numeric(10, 2), nullable=False)
+    order = db.relationship('Order', back_populates='items')
+    product = db.relationship('Product')
+    delivery = db.relationship('Delivery', back_populates='order_item', uselist=False)
 
 
 class Bill(db.Model):
