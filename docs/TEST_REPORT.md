@@ -1,6 +1,6 @@
 # Milkroute Test Report
 
-**Run date:** 2026-11-19
+**Run date:** 2026-11-21
 **Checkout:** `C:\Users\QC1-Pc\milk-dairy-management`
 **Branch:** `copilot/functional-dairyflow-app`
 
@@ -9,19 +9,19 @@
 | Check | Result | Evidence |
 |---|---|---|
 | Python syntax | PASS | Compiled backend Python sources with `py_compile`. |
-| Alembic migration graph | PASS (static only) | `python backend/scripts/validate_migrations.py` reports one root, `20261118_0001`. No database migration was executed. |
-| Backend SQLite suite | PASS | `backend\.venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider`: **83 passed, 4 skipped**. |
+| Alembic migration graph | PASS (static only) | `python scripts/validate_migrations.py` reports three revisions with root `20261118_0001`; no database migration was executed. |
+| Backend SQLite suite | PASS | Latest full run: **92 passed, 4 skipped**. |
 | MySQL 8/TiDB integration | NOT RUN (4 skipped) | Integration cases require a disposable local MySQL database; no test DB was configured. No production database was contacted. |
 | Frontend clean install | PASS | `npm.cmd ci --foreground-scripts --cache .npm-cache`: 131 packages installed. |
 | Frontend dependency audit | PASS | `npm.cmd audit --cache .npm-cache`: **0 vulnerabilities**. |
 | Frontend production build | PASS | `npm.cmd run build` on Vite 8.3.8; output has separate chart and QR chunks, all below 500 kB. |
-| Render/TiDB live check | Owner-reported only | Owner shared a prior readiness JSON with database `ok`. It predates the schema-readiness change and checks connectivity only; current deployed code/schema not verified here. |
+| Render/TiDB live check | Partial / live error | Read-only check: readiness reported database/schema `ok`, but public `/api/products/` later returned HTTP 500. Current deployed Alembic revision was not inspected. |
 | Vercel browser workflow | NOT RUN | No independent browser E2E against the deployed API was completed. |
-| GitHub Actions | NOT VERIFIED | Current source branch is available locally; Actions results for the resulting commit are not yet available. |
+| GitHub Actions | NOT VERIFIED | The feature-branch push triggers hosted checks; successful completion has not been verified. |
 
 ## Changes validated in this pass
 
-- The readiness endpoint checks both database connectivity and expected application tables; a reachable but unmigrated database now returns HTTP 503. Tests cover healthy and missing-schema cases.
+- The readiness endpoint checks database connectivity and model columns as well as tables; isolated tests cover a missing required product column.
 - Frontend dependencies were updated to audited versions, the lockfile was regenerated, and Vite 8 code splitting separates charts and QR scanning.
 - The MySQL validator on this branch already restricts integration inspection to safe local `_test` databases.
 
@@ -32,3 +32,10 @@
 3. Verify schema tables and the new readiness response on the deployed review service after pushing/deploying this change.
 4. Run browser workflows for Admin, Customer, and Delivery against synthetic review data.
 5. Rotate the TiDB password and Render deploy hook exposed earlier, then document backup/restore evidence.
+
+## Follow-up — product error and password reset
+
+- A later read-only request to the live Render `/api/products/` endpoint returned HTTP 500 with `{"error":"Internal server error"}`. The current application model expects product description/image columns and order-delivery linkage introduced by migrations `20261120_0002` and `20261121_0003`. A schema mismatch is plausible but not confirmed because the live migration revision was not queried. The new readiness check detects missing model columns; run it after a safe migration and deploy.
+- Password reset now sends a one-time frontend link with the token in the URL fragment; the UI does not ask the user to paste a token. Email sending still requires SMTP settings, which were not verified on Render. The reset-link path and SMTP-failure response have backend tests.
+- Sidebar scrollbar chrome is hidden while the navigation remains scrollable on short screens.
+- Latest checks on the updated source: 92 backend tests passed, 4 MySQL tests skipped; Vite production build passed; migration graph validation passed; `pip check` and Python compilation passed. No production database write or deployment was performed.

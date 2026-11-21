@@ -46,14 +46,14 @@ Required environment settings:
 
 Optional services:
 
-- Email: configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM`, then set `EMAIL_NOTIFICATIONS_ENABLED=true`. Startup validation requires host and sender when email is enabled. Test delivery with a controlled staging account before sharing the site.
+- Email: configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM`, then set `EMAIL_NOTIFICATIONS_ENABLED=true`. Startup validation requires host and sender when email is enabled. Password reset links are sent through this SMTP connection; without SMTP, the API deliberately returns a generic message and does not issue a visible reset token. Test link delivery and one-time use with a controlled staging account before sharing the site.
 - Scheduled work: configure `CELERY_ENABLED=true` and a private `REDIS_URL`, then run one scheduler/worker process from `backend/`:
 
   `celery -A celery_app:celery worker --beat --loglevel=INFO --concurrency=1`
 
   The daily task creates tomorrow's delivery schedule at 22:00 Asia/Kolkata. Monthly billing runs on the first day at 01:15 Asia/Kolkata for the prior month. Schedule/invoice uniqueness constraints make retries safe. Do not run multiple beat schedulers for the same environment. A web service alone does not execute these tasks. Confirm the worker is running and inspect its task logs before claiming automation is live.
 
-The backend readiness endpoint checks MySQL connectivity, expected application tables, and (when Celery is enabled) the Redis broker. `/api/health/live` is process liveness only; `/api/health/ready` must return HTTP 200 with database/schema checks `ok` before the frontend is pointed at the API. A database that answers `SELECT 1` but has not been migrated now returns HTTP 503.
+The backend readiness endpoint checks MySQL connectivity, expected application tables and model columns, and (when Celery is enabled) the Redis broker. `/api/health/live` is process liveness only; `/api/health/ready` must return HTTP 200 with database/schema checks `ok` before the frontend is pointed at the API. A database that answers `SELECT 1` but is missing columns used by the current app returns HTTP 503.
 
 ## Migrations
 

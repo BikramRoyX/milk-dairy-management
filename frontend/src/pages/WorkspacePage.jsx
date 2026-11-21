@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { Link } from 'react-router-dom';
 import {
   Activity, ArrowDownToLine, ArrowRight, BadgeCheck, Banknote, Boxes, CalendarDays,
-  Check, CirclePlus, Clock3, CreditCard, FileText, Milk, PackageCheck, RefreshCw,
-  Search, ShoppingBag, ShoppingCart, Trash2, Truck, Users,
+  Check, ChevronRight, CirclePlus, ClipboardList, Clock3, CreditCard, FileText, HeartHandshake,
+  IndianRupee, MapPin, Milk, PackageCheck, RefreshCw, Search, ShoppingBag,
+  ShoppingCart, Trash2, Truck, Users,
 } from 'lucide-react';
 import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement,
   ArcElement, Filler, Tooltip, Legend } from 'chart.js';
@@ -167,20 +169,54 @@ function CustomerHome() {
   const subscriptions = useEndpoint('/subscriptions/mine');
   const deliveries = useEndpoint('/deliveries/mine');
   const products = useEndpoint('/products/?page=1&per_page=100');
-  const loading = profile.loading || orders.loading || subscriptions.loading || deliveries.loading || products.loading;
-  const error = profile.error || orders.error || subscriptions.error || deliveries.error || products.error;
+  const bills = useEndpoint('/bills/mine');
+  const loading = profile.loading || orders.loading || subscriptions.loading || deliveries.loading || products.loading || bills.loading;
+  const error = profile.error || orders.error || subscriptions.error || deliveries.error || products.error || bills.error;
+  const deliveryRows = Array.isArray(deliveries.data) ? deliveries.data : [];
+  const nextDelivery = deliveryRows.filter((item) => item.status === 'PENDING' && item.date >= businessToday())
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)))[0];
+  const recentDeliveries = deliveryRows.filter((item) => item.status === 'DELIVERED')
+    .sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 3);
+  const billRows = Array.isArray(bills.data) ? bills.data : [];
+  const outstanding = billRows.reduce((sum, bill) => sum + Math.max(0, Number(bill.outstanding_balance) || 0), 0);
+  const recommended = (products.data?.items || []).filter((product) => product.available).slice(0, 4);
+  const defaultAddress = profile.data?.addresses?.find((address) => address.is_default) || profile.data?.addresses?.[0];
   return <>
-    <PageTitle eyebrow="YOUR DAIRY" title={`Good day, ${firstName(profile.data?.name, user?.name, user?.email)}`} description="Your orders and recurring deliveries, all in one place." />
-    {loading ? <Spinner /> : error ? <ErrorState message={error} onRetry={() => [profile.refresh(), orders.refresh(), subscriptions.refresh(), deliveries.refresh(), products.refresh()]} /> : <>
-      <div className="stats-grid customer-stats">
-        <StatCard label="Active subscriptions" value={subscriptions.data?.status_counts?.ACTIVE ?? 0} detail="Recurring plans" icon={CalendarDays} />
-        <StatCard label="Orders placed" value={orders.data?.total ?? orders.data?.length ?? 0} detail="All time" icon={ShoppingBag} tone="blue" />
-        <StatCard label="Upcoming deliveries" value={deliveries.data?.filter((item) => item.status === 'PENDING').length ?? 0} detail="Scheduled and pending" icon={Truck} tone="gold" />
-        <StatCard label="Products available" value={products.data?.total ?? products.data?.items?.length ?? 0} detail="Browse the current catalogue" icon={Milk} tone="violet" />
+    <PageTitle eyebrow="YOUR MILKROUTE" title={`${customerGreeting()}, ${firstName(profile.data?.name, user?.name, user?.email)}`} description="Your next delivery, orders, and account at a glance." action={<Link className="customer-address-link" to="/customer/profile"><MapPin size={16} /><span>{defaultAddress?.label || 'Delivery address'} · {defaultAddress?.address || profile.data?.address || 'Add your address'}</span><ChevronRight size={16} /></Link>} />
+    {loading ? <Spinner /> : error ? <ErrorState message={error} onRetry={() => [profile.refresh(), orders.refresh(), subscriptions.refresh(), deliveries.refresh(), products.refresh(), bills.refresh()]} /> : <>
+      <section className="customer-home-delivery" aria-labelledby="customer-next-delivery-heading">
+        <div className="customer-home-delivery-copy"><span className="customer-home-eyebrow"><Truck size={15} /> NEXT DELIVERY</span><h2 id="customer-next-delivery-heading">{nextDelivery ? nextDelivery.product : 'No delivery scheduled yet'}</h2>
+          {nextDelivery ? <p>{nextDelivery.quantity} · {formatDate(nextDelivery.date)} · {nextDelivery.order_id ? `Order #${nextDelivery.order_id}` : 'Subscription delivery'}</p> : <p>Browse products to place an order or start a recurring delivery plan.</p>}
+          <div className="customer-home-delivery-actions">{nextDelivery && <StatusBadge value={nextDelivery.status} />}<Link className="customer-home-primary" to={nextDelivery ? '/customer/deliveries' : '/customer/products'}>{nextDelivery ? 'View delivery schedule' : 'Browse products'}<ArrowRight size={16} /></Link></div>
+        </div><div className="customer-home-delivery-art" aria-hidden="true"><Truck size={48} strokeWidth={1.5} /><span><Check size={14} /> Delivery updates</span></div>
+      </section>
+
+      <div className="customer-home-summary">
+        <Link to="/customer/subscriptions" className="customer-summary-card"><span className="customer-summary-icon"><CalendarDays size={18} /></span><span><small>Active plans</small><strong>{subscriptions.data?.status_counts?.ACTIVE ?? 0}</strong><em>Manage subscriptions</em></span><ChevronRight size={17} /></Link>
+        <Link to="/customer/orders" className="customer-summary-card"><span className="customer-summary-icon customer-summary-green"><ShoppingBag size={18} /></span><span><small>Orders placed</small><strong>{orders.data?.total ?? orders.data?.items?.length ?? 0}</strong><em>View order history</em></span><ChevronRight size={17} /></Link>
+        <Link to="/customer/invoices" className="customer-summary-card"><span className="customer-summary-icon customer-summary-amber"><IndianRupee size={18} /></span><span><small>Outstanding dues</small><strong>{money(outstanding)}</strong><em>Review invoices</em></span><ChevronRight size={17} /></Link>
       </div>
-      <Surface><SectionHeader title="Next delivery" detail="Your latest scheduled delivery" />
-        {deliveries.data?.length ? <div className="next-delivery"><span className="delivery-icon"><Truck size={22} /></span><div><strong>{deliveries.data[0].product} · {deliveries.data[0].quantity}</strong><span>{formatDate(deliveries.data[0].date)} · {deliveries.data[0].status}</span></div><span className="next-address">{profile.data?.address}</span></div> : <EmptyState title="No deliveries scheduled">Start a subscription to set up recurring doorstep delivery.</EmptyState>}
-      </Surface>
+
+      <section className="customer-home-quick" aria-label="Customer quick actions">
+        <div className="customer-home-section-heading"><div><span className="customer-home-eyebrow">QUICK ACTIONS</span><h2>What would you like to do?</h2></div></div>
+        <div className="customer-quick-grid">
+          <Link to="/customer/products"><Milk size={20} /><span>Browse products</span><ArrowRight size={15} /></Link>
+          <Link to="/customer/subscriptions"><CalendarDays size={20} /><span>Manage subscription</span><ArrowRight size={15} /></Link>
+          <Link to="/customer/deliveries"><Truck size={20} /><span>Delivery schedule</span><ArrowRight size={15} /></Link>
+          <Link to="/customer/invoices"><FileText size={20} /><span>View invoices</span><ArrowRight size={15} /></Link>
+          <Link to="/customer/payments"><CreditCard size={20} /><span>Payment history</span><ArrowRight size={15} /></Link>
+          <Link to="/customer/complaints"><HeartHandshake size={20} /><span>Get help</span><ArrowRight size={15} /></Link>
+        </div>
+      </section>
+
+      <div className="customer-home-lower-grid">
+        <Surface><SectionHeader title="Recent deliveries" detail="Your latest completed doorstep deliveries" action={<Link className="customer-view-link" to="/customer/deliveries">View all <ArrowRight size={14} /></Link>} />
+          {recentDeliveries.length ? <div className="customer-recent-list">{recentDeliveries.map((item) => <div key={item.delivery_id}><span className="customer-recent-icon"><Milk size={17} /></span><span className="customer-recent-copy"><strong>{item.product}</strong><small>{formatDate(item.date)} · {item.quantity}</small></span><StatusBadge value={item.status} /></div>)}</div> : <EmptyState title="No completed deliveries yet">Completed delivery history will show here.</EmptyState>}
+        </Surface>
+        <Surface><SectionHeader title="Available products" detail="From your dairy’s live catalogue" action={<Link className="customer-view-link" to="/customer/products">Browse all <ArrowRight size={14} /></Link>} />
+          {recommended.length ? <div className="customer-recommended-list">{recommended.map((product) => <Link key={product.product_id} to="/customer/products" className="customer-recommended-product"><ProductImage product={product} className="customer-recommended-image" /><span><strong>{product.name}</strong><small>{money(product.price_per_unit)} / {product.unit}</small></span><ChevronRight size={16} /></Link>)}</div> : <EmptyState title="No products available">Published products will appear here when your dairy adds them.</EmptyState>}
+        </Surface>
+      </div>
     </>}
   </>;
 }
@@ -193,6 +229,11 @@ function firstName(...values) {
   if (!localPart) return 'there';
   const first = localPart.split(/\s+/)[0];
   return first.charAt(0).toUpperCase() + first.slice(1);
+}
+
+function customerGreeting() {
+  const hour = Number(new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
+  return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 }
 
 function CustomersPage() {
@@ -397,6 +438,12 @@ function ProductsPage({ role }) {
     pendingRef.current.add(product.product_id); setPendingItems((all) => ({ ...all, [product.product_id]: true }));
     try {
       const dates = planDates[product.product_id] || {};
+      if (dates.start_date && dates.start_date < businessToday()) {
+        show('Choose a subscription start date from today onward.', 'error'); return;
+      }
+      if (dates.end_date && dates.start_date && dates.end_date < dates.start_date) {
+        show('The subscription end date must be on or after its start date.', 'error'); return;
+      }
       await api.post('/subscriptions/', { product_id: product.product_id, quantity: amount,
         plan_type: planChoices[product.product_id] || 'DAILY', ...(dates.start_date ? { start_date: dates.start_date } : {}),
         ...(dates.end_date ? { end_date: dates.end_date } : {}) });
@@ -429,16 +476,26 @@ function ProductsPage({ role }) {
         <div className="catalog-categories" aria-label="Filter by category">{categories.map((category) => <button key={category} type="button" aria-pressed={catalogCategory === category} className={catalogCategory === category ? 'catalog-category-active' : ''} onClick={() => { setCatalogCategory(category); setCatalogPage(1); }}>{category}</button>)}</div>
         {!isAdmin && <label className="catalog-delivery-date"><CalendarDays size={16} aria-hidden="true" /><span>One-time order delivery date</span><input type="date" min={offsetBusinessDate(1)} max={offsetBusinessDate(60)} value={deliveryDate} onChange={(event) => setDeliveryDate(event.target.value)} /></label>}
       </div>
-      {resource.loading ? <Spinner /> : resource.error ? <ErrorState message={resource.error} onRetry={resource.refresh} /> : visibleProducts.length ? <div className="catalog-grid">
-        {visibleProducts.map((product, index) => {
+      {resource.loading ? <Spinner /> : resource.error ? <ErrorState message={resource.error === 'Internal server error' ? 'The catalogue service could not read its database. Try again, or contact your dairy administrator to verify the database migration.' : resource.error} onRetry={resource.refresh} /> : visibleProducts.length ? <div className="catalog-grid">
+      {visibleProducts.map((product, index) => {
           const available = product.available !== false && product.is_active !== false;
+          const selectedQuantity = Number(quantity[product.product_id] ?? 1);
+          const planType = planChoices[product.product_id] || 'DAILY';
+          const planStart = planDates[product.product_id]?.start_date || businessToday();
+          const planEnd = planDates[product.product_id]?.end_date || '';
+          const perDelivery = Number(product.price_per_unit) * selectedQuantity;
           return <article className="catalog-card" key={product.product_id} style={{ '--card-index': index }}>
             <div className={`catalog-art catalog-art-${index % 4}`}><ProductImage product={product} className="catalog-product-icon" /><span className={`catalog-availability ${available ? '' : 'catalog-sold-out'}`}><i />{available ? 'Fresh & available' : 'Currently unavailable'}</span></div>
             <div className="catalog-card-body"><div className="catalog-card-heading"><div><span className="catalog-category-label">{product.category || 'Dairy'}</span><h2>{product.name}</h2></div><span className="catalog-unit">per {product.unit}</span></div>
-              {product.description && <p className="catalog-description">{product.description}</p>}
+              <p className="catalog-description">{product.description || 'Product details are available from the dairy team.'}</p>
               <div className="catalog-price-row"><strong>{money(product.price_per_unit)}</strong><span>per {product.unit}</span><span className="catalog-stock">{available ? (product.stock_qty != null ? `${product.stock_qty} ${product.unit} in stock` : 'Available now') : 'Restocking soon'}</span></div>
               <label className="catalog-quantity">Quantity <span><input type="number" min="0.01" step="0.01" aria-label={`Quantity of ${product.name}`} value={quantity[product.product_id] ?? 1} onChange={(event) => setQuantity((all) => ({ ...all, [product.product_id]: event.target.value }))} /> {product.unit}</span></label>
               <label className="catalog-plan">Recurring delivery <select aria-label={`Subscription frequency for ${product.name}`} value={planChoices[product.product_id] || 'DAILY'} onChange={(event) => setPlanChoices((all) => ({ ...all, [product.product_id]: event.target.value }))}><option value="DAILY">Every day</option><option value="WEEKLY">Weekly</option><option value="MONTHLY">Monthly</option></select></label>
+              <div className="catalog-plan-dates">
+                <label>Starts<input type="date" min={businessToday()} value={planDates[product.product_id]?.start_date || ''} onChange={(event) => setPlanDates((all) => ({ ...all, [product.product_id]: { ...all[product.product_id], start_date: event.target.value } }))} aria-label={`Subscription start date for ${product.name}`} /></label>
+                <label>Ends (optional)<input type="date" min={planStart} value={planEnd} onChange={(event) => setPlanDates((all) => ({ ...all, [product.product_id]: { ...all[product.product_id], end_date: event.target.value } }))} aria-label={`Subscription end date for ${product.name}`} /></label>
+              </div>
+              <div className="subscription-preview" aria-live="polite"><span>{planType === 'DAILY' ? 'Daily' : planType === 'WEEKLY' ? 'Weekly' : 'Monthly'} delivery</span><strong>{Number.isFinite(perDelivery) && perDelivery > 0 ? `${money(perDelivery)} per delivery` : 'Enter a valid quantity'}</strong><small>{Number.isFinite(selectedQuantity) && selectedQuantity > 0 ? `${selectedQuantity} ${product.unit} · starts ${formatDate(planStart)}${planEnd ? ` · ends ${formatDate(planEnd)}` : ''}` : 'Quantity must be greater than zero'}</small></div>
               <div className="catalog-actions"><Button variant="outline" disabled={!available || pendingItems[product.product_id]} onClick={() => addToCart(product)}><ShoppingCart size={16} />Add to cart</Button><Button disabled={!available || pendingItems[product.product_id]} onClick={() => subscribe(product)}><CalendarDays size={16} />{pendingItems[product.product_id] ? 'Please wait…' : 'Subscribe'}</Button></div>
             </div>
           </article>;
@@ -589,14 +646,24 @@ function SubscriptionsPage({ role }) {
   const { show, toast } = useNotice();
   const columns = [
     { key: 'sub_id', label: 'Plan' }, ...(isAdmin ? [{ key: 'customer_name', label: 'Customer' }] : []),
-    { key: 'product', label: 'Product' }, { key: 'quantity', label: 'Qty / day' },
-    { key: 'unit_price', label: 'Rate', render: (row) => money(row.unit_price) },
+    { key: 'product', label: 'Product' }, { key: 'quantity', label: 'Qty / delivery' },
+    { key: 'unit_price', label: 'Rate / unit', render: (row) => money(row.unit_price) },
+    { key: 'delivery_amount', label: 'Per delivery', searchable: false, render: (row) => money(Number(row.quantity) * Number(row.unit_price)) },
     { key: 'plan_type', label: 'Frequency' }, { key: 'start_date', label: 'Starts', render: (row) => formatDate(row.start_date) },
+    { key: 'end_date', label: 'Ends', render: (row) => formatDate(row.end_date) },
     { key: 'status', label: 'Status', render: (row) => <StatusBadge value={row.status} /> },
     { key: 'actions', label: 'Manage', searchable: false, render: (row) => isAdmin ? <AdminSubscriptionActions row={row} refresh={resource.refresh} show={show} /> : <SubscriptionActions row={row} refresh={resource.refresh} show={show} /> },
   ];
-  return <><PageTitle eyebrow="RECURRING DELIVERY" title={isAdmin ? 'Subscriptions' : 'My subscriptions'} description={isAdmin ? 'Review active, paused and ended delivery plans.' : 'Pause, resume, skip a delivery or change your plan quantity.'} action={<Button variant="outline" onClick={resource.refresh}><RefreshCw size={16} />Refresh</Button>} />
-    <DataTable columns={columns} rows={resource.data?.items || []} loading={resource.loading} error={resource.error} onRetry={resource.refresh} searchHint="Search by product or status" emptyTitle="No subscriptions yet" filters={[{ key: 'status', label: 'status', options: ['ACTIVE', 'PAUSED', 'CANCELLED'].map((value) => ({ value, label: value })) }]} pageInfo={resource.data} onServerPageChange={setServerPage} onServerSearch={searchSubscriptions} onServerFilters={filterSubscriptions} />{toast}</>;
+  return <><PageTitle eyebrow="RECURRING DELIVERY" title={isAdmin ? 'Subscriptions' : 'My subscriptions'} description={isAdmin ? 'Review active, paused and ended delivery plans.' : 'Review your schedule, per-delivery cost, and plan controls.'} action={<Button variant="outline" onClick={resource.refresh}><RefreshCw size={16} />Refresh</Button>} />
+    {isAdmin ? <DataTable columns={columns} rows={resource.data?.items || []} loading={resource.loading} error={resource.error} onRetry={resource.refresh} searchHint="Search by product or status" emptyTitle="No subscriptions yet" filters={[{ key: 'status', label: 'status', options: ['ACTIVE', 'PAUSED', 'CANCELLED'].map((value) => ({ value, label: value })) }]} pageInfo={resource.data} onServerPageChange={setServerPage} onServerSearch={searchSubscriptions} onServerFilters={filterSubscriptions} /> : <>
+      <div className="customer-filter-chips" role="group" aria-label="Filter subscriptions">{[['', 'All'], ['ACTIVE', 'Active'], ['PAUSED', 'Paused'], ['CANCELLED', 'Ended']].map(([value, label]) => <button type="button" key={value || 'all'} aria-pressed={serverStatus === value} onClick={() => filterSubscriptions({ status: value })}>{label}</button>)}</div>
+      {resource.loading ? <Spinner /> : resource.error ? <ErrorState message={resource.error} onRetry={resource.refresh} /> : resource.data?.items?.length ? <div className="customer-subscription-grid">{resource.data.items.map((row) => <article className="customer-subscription-card" key={row.sub_id}>
+        <div className="customer-subscription-header"><span className="customer-recent-icon"><Milk size={20} /></span><div><small>PLAN #{row.sub_id}</small><h2>{row.product}</h2></div><StatusBadge value={row.status} /></div>
+        <div className="customer-subscription-details"><div><span>Quantity</span><strong>{row.quantity} per delivery</strong></div><div><span>Frequency</span><strong>{row.plan_type?.toLowerCase()}</strong></div><div><span>Rate</span><strong>{money(row.unit_price)} / unit</strong></div><div><span>Per delivery</span><strong>{money(Number(row.quantity) * Number(row.unit_price))}</strong></div><div><span>Starts</span><strong>{formatDate(row.start_date)}</strong></div><div><span>Ends</span><strong>{formatDate(row.end_date)}</strong></div></div>
+        <div className="customer-subscription-actions"><SubscriptionActions row={row} refresh={resource.refresh} show={show} /></div>
+      </article>)}</div> : <EmptyState title={serverStatus ? `No ${serverStatus.toLowerCase()} subscriptions` : 'No subscriptions yet'}>Choose a product and delivery frequency to set up a recurring plan.</EmptyState>}
+      {resource.data?.pages > 1 && <div className="customer-page-controls"><Button variant="outline" disabled={serverPage <= 1} onClick={() => setServerPage((page) => page - 1)}>Previous</Button><span>Page {serverPage} of {resource.data.pages}</span><Button variant="outline" disabled={serverPage >= resource.data.pages} onClick={() => setServerPage((page) => page + 1)}>Next</Button></div>}
+    </>}{toast}</>;
 }
 
 function SubscriptionActions({ row, refresh, show }) {
@@ -619,7 +686,7 @@ function SubscriptionActions({ row, refresh, show }) {
     try { await api.patch(`/subscriptions/${row.sub_id}`, { quantity: parsed }); show('Subscription quantity updated.'); refresh(); }
     catch (error) { show(error.message, 'error'); }
   };
-  return <div className="table-actions">{action && <Button variant="quiet" onClick={doAction}>{action}</Button>}{row.status === 'ACTIVE' && <Button variant="quiet" onClick={skip}>Skip</Button>}{row.status !== 'CANCELLED' && <Button variant="quiet" onClick={quantity}>Quantity</Button>}{row.status !== 'CANCELLED' && <Button variant="danger-quiet" onClick={async () => { if (!window.confirm('Cancel this recurring subscription?')) return; try { await api.patch(`/subscriptions/${row.sub_id}/cancel`, {}); show('Subscription cancelled.'); refresh(); } catch (error) { show(error.message, 'error'); } }}>Cancel</Button>}</div>;
+  return <div className="table-actions">{action && <Button variant="quiet" onClick={doAction}>{action === 'pause' ? 'Pause' : 'Resume'}</Button>}{row.status === 'ACTIVE' && <Button variant="quiet" onClick={skip}>Skip a date</Button>}{row.status !== 'CANCELLED' && <Button variant="quiet" onClick={quantity}>Change quantity</Button>}{row.status !== 'CANCELLED' && <Button variant="danger-quiet" onClick={async () => { if (!window.confirm('Cancel this recurring subscription?')) return; try { await api.patch(`/subscriptions/${row.sub_id}/cancel`, {}); show('Subscription cancelled.'); refresh(); } catch (error) { show(error.message, 'error'); } }}>Cancel</Button>}</div>;
 }
 
 function AdminSubscriptionActions({ row, refresh, show }) {
@@ -647,7 +714,11 @@ function DeliveriesPage({ role }) {
 
 function CustomerDeliveries() {
   const resource = useEndpoint('/deliveries/mine');
+  const [calendarMonth, setCalendarMonth] = useState(() => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), 1); });
+  const [selectedDate, setSelectedDate] = useState(businessToday());
+  const [view, setView] = useState('calendar');
   const { show, toast } = useNotice();
+  const rows = resource.data || [];
   const columns = [
     { key: 'date', label: 'Date', render: (row) => formatDate(row.date) },
     { key: 'source', label: 'Type', render: (row) => row.order_id ? `Order #${row.order_id}` : 'Subscription' },
@@ -655,7 +726,29 @@ function CustomerDeliveries() {
     { key: 'quantity', label: 'Quantity' }, { key: 'status', label: 'Status', render: (row) => <StatusBadge value={row.status} /> },
     { key: 'qr', label: 'Delivery QR', searchable: false, render: (row) => row.status === 'PENDING' ? <Button variant="quiet" onClick={() => api.download(`/deliveries/${row.delivery_id}/qr.png`, `delivery-${row.delivery_id}.png`).catch((error) => show(error.message, 'error'))}>Download QR</Button> : '—' },
   ];
-  return <><PageTitle eyebrow="DOORSTEP SCHEDULE" title="Delivery schedule" description="See upcoming one-time orders and recurring subscription drops." action={<Button variant="outline" onClick={resource.refresh}><RefreshCw size={16} />Refresh</Button>} /><DataTable columns={columns} rows={resource.data || []} loading={resource.loading} error={resource.error} onRetry={resource.refresh} emptyTitle="No delivery schedule yet" filters={[{ key: 'status', label: 'status', options: ['PENDING', 'DELIVERED', 'FAILED', 'SKIPPED', 'EXPIRED'].map((value) => ({ value, label: value })) }]} />{toast}</>;
+  const monthPrefix = `${calendarMonth.getFullYear()}-${String(calendarMonth.getMonth() + 1).padStart(2, '0')}`;
+  const monthRows = rows.filter((row) => row.date?.startsWith(monthPrefix));
+  const monthDays = Array.from({ length: new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 0).getDate() }, (_, index) => index + 1);
+  const firstWeekday = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1).getDay();
+  const selectedRows = rows.filter((row) => row.date === selectedDate);
+  const scheduledDays = new Set(monthRows.map((row) => row.date));
+  const dayStatus = (day) => monthRows.find((row) => row.date === `${monthPrefix}-${String(day).padStart(2, '0')}`)?.status || '';
+  const changeMonth = (delta) => setCalendarMonth((current) => new Date(current.getFullYear(), current.getMonth() + delta, 1));
+  const monthName = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric' }).format(calendarMonth);
+  return <><PageTitle eyebrow="DOORSTEP SCHEDULE" title="Delivery schedule" description="Check scheduled orders and recurring deliveries by date." action={<Button variant="outline" onClick={resource.refresh}><RefreshCw size={16} />Refresh</Button>} />
+    {resource.loading ? <Spinner /> : resource.error ? <ErrorState message={resource.error} onRetry={resource.refresh} /> : <>
+      <div className="delivery-view-toggle" role="group" aria-label="Delivery schedule view"><button type="button" aria-pressed={view === 'calendar'} onClick={() => setView('calendar')}><CalendarDays size={15} />Calendar</button><button type="button" aria-pressed={view === 'list'} onClick={() => setView('list')}><ClipboardList size={15} />List</button></div>
+      {view === 'calendar' ? <section className="customer-calendar-layout" aria-label="Monthly delivery calendar">
+        <div className="customer-calendar surface"><div className="customer-calendar-header"><button type="button" className="icon-button" aria-label="Previous month" onClick={() => changeMonth(-1)}>‹</button><h2>{monthName}</h2><button type="button" className="icon-button" aria-label="Next month" onClick={() => changeMonth(1)}>›</button></div>
+          <div className="customer-calendar-weekdays" aria-hidden="true">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => <span key={day}>{day}</span>)}</div>
+          <div className="customer-calendar-days">{Array.from({ length: firstWeekday }, (_, index) => <span className="calendar-blank" key={`blank-${index}`} />)}{monthDays.map((day) => { const date = `${monthPrefix}-${String(day).padStart(2, '0')}`; const status = dayStatus(day); return <button key={date} type="button" className={`customer-calendar-day ${selectedDate === date ? 'calendar-day-selected' : ''} ${status ? `calendar-day-${status.toLowerCase()}` : ''}`} aria-pressed={selectedDate === date} onClick={() => setSelectedDate(date)}>{day}{scheduledDays.has(date) && <i aria-hidden="true" />}</button>; })}</div>
+          <div className="customer-calendar-legend"><span><i className="legend-delivered" />Delivered</span><span><i className="legend-upcoming" />Upcoming</span><span><i className="legend-skipped" />Skipped</span></div>
+        </div>
+        <div className="customer-selected-deliveries surface"><span className="eyebrow">SELECTED DAY</span><h2>{formatDate(selectedDate)}</h2>{selectedRows.length ? selectedRows.map((row) => <article key={row.delivery_id} className="customer-selected-delivery"><div className="customer-recent-icon"><Milk size={18} /></div><div><strong>{row.product}</strong><small>{row.quantity} · {row.source === 'ORDER' ? `Order #${row.order_id}` : 'Subscription'}</small></div><StatusBadge value={row.status} /><Link to={row.source === 'SUBSCRIPTION' ? '/customer/subscriptions' : '/customer/orders'} className="customer-view-link" aria-label="Manage related delivery"><ChevronRight size={17} /></Link></article>) : <EmptyState title="No delivery on this date">Scheduled deliveries will appear on their dates.</EmptyState>}
+          <p className="customer-calendar-note">Delivery slots and live route tracking are not available in this account yet.</p>
+        </div>
+      </section> : <DataTable columns={columns} rows={rows} loading={false} error={resource.error} onRetry={resource.refresh} emptyTitle="No delivery schedule yet" filters={[{ key: 'status', label: 'status', options: ['PENDING', 'DELIVERED', 'FAILED', 'SKIPPED', 'EXPIRED'].map((value) => ({ value, label: value }))}]} />}
+    </>}{toast}</>;
 }
 
 function AdminDeliveries() {

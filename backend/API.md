@@ -9,8 +9,8 @@ Base path: `/api`. JSON endpoints use `Content-Type: application/json`. Protecte
 | POST | `/auth/register` | Public | `{name,email,password,phone,address,area}`; creates a customer and default address. |
 | POST | `/auth/login` | Public, rate limited | `{email,password,portal?}`; optional `portal` is `ADMIN`, `CUSTOMER`, or `DELIVERY` and must match the account role. Returns access token and user only for matching credentials/portal. Omitting `portal` preserves API-client compatibility. |
 | POST | `/auth/logout` | Any signed-in role | Revokes current JWT; later use is rejected. |
-| POST | `/auth/password-reset/request` | Public | `{email}`; generic response prevents account enumeration. Sends one-time token only when SMTP is configured. |
-| POST | `/auth/password-reset/confirm` | Public | `{token,password}`; consumes unexpired reset token and invalidates existing JWTs. |
+| POST | `/auth/password-reset/request` | Public | `{email}`; generic response prevents account enumeration. When SMTP is configured, sends a one-time link to the frontend. |
+| POST | `/auth/password-reset/confirm` | Public | `{token,password}`; frontend reads the one-time token from the link fragment and submits it automatically. Consumes the token and invalidates existing JWTs. |
 | POST | `/auth/staff` | ADMIN | Creates DELIVERY user and delivery-executive profile. Requires `{name,email,password,phone,address,area,assigned_area}`; optional `vehicle_number`. |
 | GET | `/auth/staff` | ADMIN | Lists delivery executives and active status. |
 | PATCH | `/auth/staff/{user_id}` | ADMIN | Updates `assigned_area`, `vehicle_number`, and/or `is_active`; deactivation invalidates tokens. |

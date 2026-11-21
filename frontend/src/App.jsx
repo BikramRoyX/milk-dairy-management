@@ -35,7 +35,7 @@ const navItems = {
 
 const mobileNavKeys = {
   ADMIN: ['overview', 'customers', 'products', 'deliveries'],
-  CUSTOMER: ['home', 'products', 'subscriptions', 'orders'],
+  CUSTOMER: ['home', 'products', 'deliveries', 'payments', 'profile'],
   DELIVERY: ['today', 'deliveries', 'verify', 'history'],
 };
 
@@ -108,11 +108,11 @@ function Shell() {
     </div>
     <nav className="mobile-dock" aria-label="Quick navigation">
       {mobileItems.map(([key, label, Icon]) => <NavLink key={key} to={`${prefix}/${key}`} aria-label={label} title={label} className={({ isActive }) => `mobile-dock-link ${isActive ? 'mobile-dock-active' : ''}`}>
-        <Icon size={19} strokeWidth={1.9} /><span>{label === 'Browse products' ? 'Browse' : label === 'My subscriptions' ? 'Plans' : label === 'Order history' ? 'Orders' : label === 'Delivery management' || label === 'Assigned deliveries' ? 'Deliveries' : label === 'Daily overview' ? 'Today' : label}</span>
+        <Icon size={19} strokeWidth={1.9} /><span>{label === 'Browse products' ? 'Products' : label === 'My subscriptions' ? 'Plans' : label === 'Order history' ? 'Orders' : label === 'Delivery management' || label === 'Assigned deliveries' ? 'Deliveries' : label === 'Daily overview' ? 'Today' : label}</span>
       </NavLink>)}
-      <button ref={menuButton} className={`mobile-dock-link ${mobileOpen ? 'mobile-dock-active' : ''}`} onClick={() => setMobileOpen(true)} aria-label="More navigation options" aria-controls="role-navigation" aria-expanded={mobileOpen}>
+      {mobileItems.length < 5 && <button ref={menuButton} className={`mobile-dock-link ${mobileOpen ? 'mobile-dock-active' : ''}`} onClick={() => setMobileOpen(true)} aria-label="More navigation options" aria-controls="role-navigation" aria-expanded={mobileOpen}>
         <MoreHorizontal size={20} /><span>More</span>
-      </button>
+      </button>}
     </nav>
   </div>;
 }
