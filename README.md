@@ -14,6 +14,10 @@ The owner supplied [https://milk-dairy-management-xi.vercel.app/](https://milk-d
 
 There are no shared demo accounts or prefilled demo credentials on the login page. Customers can create their own accounts through registration. Admin and delivery accounts must be provisioned by an authorized administrator.
 
+### Role-specific sign-in and workspaces
+
+The sign-in page offers three portals: **Customer**, **Dairy administrator** (the synopsis's Administrator role), and **Delivery executive**. Use `/login?portal=customer`, `/login?portal=admin`, or `/login?portal=delivery` to open a portal directly. The API checks that the selected portal matches the account's stored role before issuing a JWT. Customer self-registration creates only a CUSTOMER account; an administrator creates delivery-executive accounts. There is no public administrator signup. After sign-in, each role receives its own route set and navigation. These are distinct role-specific experiences using one authentication service, consistent with the synopsis's “Login page (All)” design.
+
 ## Hosting architecture
 
 - **Source and CI:** GitHub

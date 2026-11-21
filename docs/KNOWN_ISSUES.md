@@ -24,3 +24,11 @@ Status updated 2026-11-19. These issues remain release-relevant; no deployment o
 - Payment records represent manually received payments; no payment gateway is connected.
 - The initial migration is for a brand-new empty MySQL database only. It is not a PostgreSQL-to-MySQL converter.
 - Frontend `npm audit` currently reports zero vulnerabilities and the Vite production build passes locally; GitHub Actions must still validate the pushed lockfile on CI.
+
+## Production verification recheck — 2026-11-21
+
+- **Verified live:** Vercel serves the landing page (HTTP 200); Render readiness reports database and schema `ok`; the configured Vercel origin passes the Render login-route CORS preflight.
+- **High, blocks customer review:** the live products endpoint currently returns an empty catalogue (`total: 0`). Add or import approved real catalogue records through the admin workflow before claiming the shopping journey is ready. No live records were added during verification.
+- **High, blocks full release verification:** four MySQL/TiDB integration tests were skipped because no disposable integration database URL was available. Do not substitute the live database.
+- **High, blocks deployment of local work:** this checkout is two commits behind `origin/copilot/functional-dairyflow-app` and has uncommitted changes. The current hosted service is on `main`; the local code has not been pushed/deployed.
+- **Medium, needs browser follow-up:** local Edge headless screenshots at the requested 320px output width showed clipped landing hero text. A final CSS adjustment was made after that capture, but a reliable post-adjustment mobile viewport check remains outstanding.

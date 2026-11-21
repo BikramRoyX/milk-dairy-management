@@ -1,4 +1,6 @@
 from decimal import Decimal, InvalidOperation
+import re
+from urllib.parse import urlsplit
 
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt_identity
@@ -14,6 +16,8 @@ bp = Blueprint('products', __name__, url_prefix='/api/products')
 
 def serialize(product, include_inventory=False):
     result = {'product_id': product.product_id, 'name': product.name,
+              'description': product.description,
+              'image_url': product.image_url,
               'price_per_unit': str(product.price_per_unit), 'unit': product.unit,
               'category': product.category, 'is_active': product.is_active,
               'available': product.is_active and product.stock_qty > 0}
@@ -43,6 +47,32 @@ def _product_fields(data, include_stock=False):
     if not name or len(name) > 100 or not unit or len(unit) > 20 or not category or len(category) > 50 or price is None:
         raise ValueError('Invalid name, category, unit or price')
     fields = {'name': name, 'unit': unit, 'category': category, 'price_per_unit': price}
+    if 'description' in data:
+        description = data.get('description')
+        if description is not None and not isinstance(description, str):
+            raise ValueError('Description must be text')
+        description = (description or '').strip() or None
+        if description and len(description) > 500:
+            raise ValueError('Description must be at most 500 characters')
+        fields['description'] = description
+    if 'image_url' in data:
+        raw_image_url = data.get('image_url')
+        if raw_image_url is not None and not isinstance(raw_image_url, str):
+            raise ValueError('Image URL must be a public HTTPS URL')
+        image_url = (raw_image_url or '').strip() or None
+        if image_url:
+            if image_url.startswith('/products/'):
+                valid_url = bool(re.fullmatch(r'/products/[A-Za-z0-9][A-Za-z0-9_.-]{0,100}\.(?:webp|png|jpe?g)', image_url, re.IGNORECASE))
+            else:
+                try:
+                    parsed = urlsplit(image_url)
+                    valid_url = (parsed.scheme == 'https' and bool(parsed.hostname)
+                                 and parsed.username is None and parsed.password is None)
+                except ValueError:
+                    valid_url = False
+            if not valid_url or len(image_url) > 500:
+                raise ValueError('Use a public HTTPS image URL or a local /products image asset (up to 500 characters)')
+        fields['image_url'] = image_url
     if 'reorder_level' in data:
         reorder = _decimal(data['reorder_level'], allow_zero=True)
         if reorder is None:
@@ -87,6 +117,25 @@ def categories():
 def all_products():
     return jsonify([serialize(product, include_inventory=True)
                     for product in Product.query.order_by(Product.name).all()])
+
+
+@bp.get('/manage')
+@role_required('ADMIN')
+def manage_products():
+    try:
+        page = max(1, int(request.args.get('page', 1)))
+        per_page = min(100, max(1, int(request.args.get('per_page', 25))))
+    except (TypeError, ValueError):
+        return jsonify(error='Invalid pagination values'), 400
+    query = Product.query
+    search = request.args.get('q', '').strip()[:100]
+    if search:
+        query = query.filter(or_(Product.name.ilike(f'%{search}%'),
+                                 Product.category.ilike(f'%{search}%')))
+    result = query.order_by(Product.name, Product.product_id).paginate(
+        page=page, per_page=per_page, error_out=False)
+    return jsonify(items=[serialize(product, include_inventory=True) for product in result.items],
+                   page=page, per_page=per_page, total=result.total, pages=result.pages)
 
 
 @bp.get('/<int:product_id>')

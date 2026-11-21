@@ -136,7 +136,11 @@ def login():
     data = request.get_json(silent=True) or {}
     email = str(data.get('email', '')).strip().lower()
     password = data.get('password')
-    if not email or not isinstance(password, str):
+    requested_portal = data.get('portal')
+    if (not email or not isinstance(password, str)
+            or (requested_portal is not None
+                and (not isinstance(requested_portal, str)
+                     or requested_portal not in {'ADMIN', 'CUSTOMER', 'DELIVERY'}))):
         return jsonify(error='Invalid credentials'), 401
     now = datetime.now(timezone.utc)
     bucket_key = _login_bucket(email)
@@ -159,6 +163,11 @@ def login():
     bucket.attempt_count += 1
     user = User.query.filter_by(email=email).first()
     if not user or not user.is_active or not check_password(password, user.password_hash):
+        db.session.commit()
+        return jsonify(error='Invalid credentials'), 401
+    if requested_portal and user.role != requested_portal:
+        # A valid account cannot use the wrong portal to obtain a token.
+        # Keep the attempt in the rate-limit bucket and use the same public error.
         db.session.commit()
         return jsonify(error='Invalid credentials'), 401
     db.session.delete(bucket)

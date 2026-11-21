@@ -57,7 +57,7 @@ The backend readiness endpoint checks MySQL connectivity, expected application t
 
 ## Migrations
 
-The initial revision `20261118_0001` is a **fresh, empty-database baseline**. It refuses to run if application tables already exist; it intentionally cannot downgrade because dropping the baseline could destroy data. Existing PostgreSQL databases or MySQL datasets are not converted by this revision.
+The initial revision `20261118_0001` is a **fresh, empty-database baseline**. It refuses to run if application tables already exist; it intentionally cannot downgrade because dropping the baseline could destroy data. Existing PostgreSQL databases or MySQL datasets are not converted by this revision. Revision `20261120_0002` adds nullable product description and image URL columns and is an additive upgrade for existing MySQL/TiDB installations.
 
 First validate migrations in a disposable staging database. For a new production database, only after confirming it contains no application tables and that Render's `DATABASE_URL` points to that database, open the service's **Shell** and run from its `backend/` root:
 
@@ -67,7 +67,9 @@ flask --app app db current
 flask --app app db check
 ~~~
 
-This first migration creates the missing schema and should make the readiness check pass. Confirm `/api/health/ready` returns HTTP 200 with database and schema checks `ok`. The baseline refuses to run if application tables already exist; if the database is not empty, stop and plan a backed-up data migration instead. Do not point this command at a database containing existing customer data.
+The baseline creates the missing schema and refuses to run if application tables already exist; if the database is not empty, stop and plan a backed-up data migration instead. Do not point this command at a database containing existing customer data. Confirm `/api/health/ready` returns HTTP 200 with database and schema checks `ok`.
+
+For an existing MySQL/TiDB database at `20261118_0001`, first back up and validate on a disposable copy. Revisions `20261120_0002` and `20261121_0003` add product image/description fields and link one-time order items to delivery records. Confirm the migration head and test existing data before deploying code that depends on these fields. The delivery revision adds constraints; it has not been verified against the live database in this checkout.
 
 ## Vercel frontend
 

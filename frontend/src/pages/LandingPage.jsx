@@ -74,13 +74,19 @@ export default function LandingPage() {
             <div className="landing-hero-actions"><Link to="/login?mode=register" className="landing-button">Create your account <ArrowRight size={17} /></Link><a href="#features" className="landing-text-link">Explore the platform <ChevronRight size={16} /></a></div>
             <div className="landing-trust"><ShieldCheck size={16} /><span>Role-based access for dairy teams, customers, and delivery executives</span></div>
           </div>
-          <div className="landing-hero-art" aria-label="Illustration of a fresh milk bottle and delivery crate" role="img">
-            <div className="hero-orbit hero-orbit-one" /><div className="hero-orbit hero-orbit-two" />
-            <div className="hero-sun" />
-            <div className="hero-leaf hero-leaf-one" /><div className="hero-leaf hero-leaf-two" />
-            <div className="hero-crate"><span /><span /><span /><span /><span /><span /></div>
-            <div className="hero-bottle"><div className="hero-bottle-cap" /><div className="hero-bottle-neck" /><div className="hero-bottle-body"><Milk size={28} /><small>FRESH<br />DAILY</small></div></div>
-            <div className="hero-art-note"><span className="hero-note-icon"><Check size={15} /></span><span><strong>Everyday made easier</strong><small>From order to doorstep</small></span></div>
+          <div className="landing-hero-art" aria-label="Illustrative preview of the Milkroute dairy management workspace" role="img">
+            <div className="hero-interface">
+              <div className="hero-window-bar"><span className="hero-window-dots"><i /><i /><i /></span><span>Milkroute workspace</span><small>PRODUCT PREVIEW</small></div>
+              <div className="hero-workspace">
+                <aside className="hero-mini-nav" aria-hidden="true"><span className="hero-mini-brand"><Milk size={15} /></span><i /><i /><i /><i /><i /></aside>
+                <div className="hero-screen-main">
+                  <div className="hero-screen-heading"><span>DAIRY OPERATIONS</span><strong>One clear view of your day</strong><small>Products, customers and deliveries in one workspace.</small></div>
+                  <div className="hero-screen-cards"><div><CalendarDays size={14} /><span>Subscriptions</span><b>Recurring plans</b></div><div><Truck size={14} /><span>Delivery schedule</span><b>Daily routes</b></div><div><PackageCheck size={14} /><span>Inventory</span><b>Stock movement</b></div></div>
+                  <div className="hero-screen-detail"><div className="hero-screen-chart"><div><b>Daily operations</b><small>Illustrative preview</small></div><div className="hero-chart-bars" aria-hidden="true"><i /><i /><i /><i /><i /><i /><i /><i /></div></div><div className="hero-screen-flow"><b>From order to doorstep</b><span><i /> Customer order</span><span><i /> Delivery assigned</span><span><i /> Status recorded</span></div></div>
+                </div>
+              </div>
+            </div>
+            <div className="hero-art-note"><span className="hero-note-icon"><Check size={15} /></span><span><strong>One connected workflow</strong><small>Built for everyday dairy operations</small></span></div>
             <div className="hero-art-label">MILKROUTE <span>•</span> DAIRY OPERATIONS</div>
           </div>
         </div>
@@ -110,7 +116,7 @@ export default function LandingPage() {
         {catalogState === 'unavailable' && <div className="landing-catalog-empty"><Milk size={23} /><div><strong>Catalog is temporarily unavailable.</strong><span>Product information appears here when the application API is connected.</span></div><Link to="/login">Open Milkroute <ArrowRight size={15} /></Link></div>}
         {catalogState === 'loaded' && products.length === 0 && <div className="landing-catalog-empty"><Milk size={23} /><div><strong>No products are published yet.</strong><span>The dairy administrator can add available products from the workspace.</span></div></div>}
         {catalogState === 'loaded' && products.length > 0 && <div className="landing-product-grid">{products.map((product, index) => <article className="landing-product-card" key={product.product_id}>
-          <div className={`landing-product-art product-art-${index % 4}`}><span className="product-art-orb" /><div className="product-art-vessel"><Milk size={25} /></div><span className="product-category">{product.category}</span></div>
+          <div className={`landing-product-art product-art-${index % 4}`}><span className="product-art-orb" /><div className="product-art-vessel">{product.image_url && <img src={product.image_url} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onLoad={(event) => { const fallback = event.currentTarget.parentElement.querySelector('.product-art-fallback'); if (fallback) fallback.hidden = true; }} onError={(event) => { event.currentTarget.hidden = true; const fallback = event.currentTarget.parentElement.querySelector('.product-art-fallback'); if (fallback) fallback.hidden = false; }} />}<Milk className="product-art-fallback" size={25} /></div><span className="product-category">{product.category}</span></div>
           <div className="landing-product-info"><div><h3>{product.name}</h3><span>Per {product.unit}</span></div><strong>₹{Number(product.price_per_unit).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong></div>
           <div className="landing-product-availability"><span className={product.available ? 'availability-dot' : 'availability-dot availability-dot-off'} />{product.available ? 'Available now' : 'Currently unavailable'}</div>
         </article>)}</div>}

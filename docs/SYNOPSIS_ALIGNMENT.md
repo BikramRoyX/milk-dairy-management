@@ -2,6 +2,22 @@
 
 Official project title: **Milk Dairy Management and Home Delivery System**. Application brand: **Milkroute**.
 
+## Role separation and synopsis fit
+
+The approved synopsis defines exactly three roles. The application keeps those three backend role values and presents them using the names a reviewer or dairy user can understand:
+
+| Synopsis role | Application role | Sign-in portal | Main role-specific work |
+|---|---|---|---|
+| Administrator | `ADMIN` | Dairy administrator | Customers, staff, product/catalogue, stock, orders, subscriptions, delivery assignment, billing, complaints, suppliers, analytics, reports and settings. Creates delivery-executive accounts. |
+| Delivery Executive | `DELIVERY` | Delivery executive | Assigned daily route and addresses, delivery history, QR confirmation, and failed-delivery reporting. |
+| Customer | `CUSTOMER` | Customer | Self-registration, catalogue, orders, subscriptions, delivery schedule/history, invoices, payment records, complaints, notifications and profile. |
+
+The sign-in screen now asks the user to choose a portal, and the API rejects credentials when the selected portal does not match the account's stored role. All roles use the same secure `/api/auth/login` service; a portal choice is not a substitute for server-side authorization. Public registration creates only a customer account. There is no public administrator or delivery-executive registration. The frontend also guards role routes, while backend endpoint permissions and ownership checks remain authoritative. Focused SQLite authentication coverage passed for all three role matches, mismatches, and malformed portal input (18 tests across the auth and role-workflow files); browser-based staging journeys remain unverified.
+
+This maps to the synopsis's “Login page (All)” and its three dedicated interfaces; the academic title and role definitions are unchanged. Portal behavior has focused automated coverage, but successful CI and full browser-based role journeys still need to be confirmed after the code is pushed and deployed.
+
+The page route map is defined in `frontend/src/App.jsx` and `frontend/src/pages/WorkspacePage.jsx`; server role matching is in `backend/routes/auth.py`; endpoint permissions are inventoried in `backend/API.md`.
+
 ## Changes made in this source copy
 
 | Synopsis item | Update | Validation status |

@@ -20,12 +20,43 @@ TRANSITIONS = {'pause': ('ACTIVE', 'PAUSED'), 'resume': ('PAUSED', 'ACTIVE'),
 
 def serialize(subscription):
     return {'sub_id': subscription.sub_id, 'user_id': subscription.user_id,
+            'customer_name': subscription.user.name,
             'product_id': subscription.product_id, 'product': subscription.product.name,
             'quantity': str(subscription.quantity),
             'unit_price': str(subscription.unit_price or subscription.product.price_per_unit),
             'plan_type': subscription.plan_type, 'status': subscription.status,
             'start_date': subscription.start_date.isoformat(),
             'end_date': subscription.end_date.isoformat() if subscription.end_date else None}
+
+
+def _pagination():
+    try:
+        page = max(1, int(request.args.get('page', 1)))
+        per_page = min(100, max(1, int(request.args.get('per_page', 25))))
+    except (TypeError, ValueError):
+        return None
+    return page, per_page
+
+
+def _filters(query):
+    search = request.args.get('q', '').strip()[:100]
+    status = request.args.get('status', '').strip().upper()
+    if status and status not in ('ACTIVE', 'PAUSED', 'CANCELLED'):
+        return None
+    if search:
+        from sqlalchemy import or_
+        query = query.join(Product, Subscription.product_id == Product.product_id)
+        if get_jwt().get('role') == 'ADMIN':
+            query = query.join(User, Subscription.user_id == User.user_id)
+            query = query.filter(or_(Product.name.ilike(f'%{search}%'),
+                                     User.name.ilike(f'%{search}%'),
+                                     Subscription.status.ilike(f'%{search}%')))
+        else:
+            query = query.filter(or_(Product.name.ilike(f'%{search}%'),
+                                     Subscription.status.ilike(f'%{search}%')))
+    if status:
+        query = query.filter(Subscription.status == status)
+    return query
 
 
 @bp.post('/')
@@ -51,6 +82,12 @@ def create():
                                 plan_type=data['plan_type'], start_date=start, end_date=end)
     db.session.add(subscription)
     db.session.flush()
+    customer = db.session.get(User, subscription.user_id)
+    notify_user(customer, 'Subscription started',
+                f'{product.name} recurring delivery starts {start.isoformat()}.')
+    for administrator in User.query.filter_by(role='ADMIN', is_active=True).all():
+        notify_user(administrator, 'New customer subscription',
+                    f'{customer.name} started a {subscription.plan_type.lower()} {product.name} subscription.')
     record_audit(subscription.user_id, 'subscription.create', 'subscription', subscription.sub_id)
     db.session.commit()
     return jsonify(serialize(subscription)), 201
@@ -59,15 +96,33 @@ def create():
 @bp.get('/mine')
 @role_required('CUSTOMER')
 def mine():
-    rows = Subscription.query.filter_by(user_id=int(get_jwt_identity())).order_by(Subscription.sub_id.desc()).all()
-    return jsonify([serialize(subscription) for subscription in rows])
+    pagination = _pagination()
+    if pagination is None:
+        return jsonify(error='Invalid pagination values'), 400
+    page, per_page = pagination
+    query = _filters(Subscription.query.filter_by(user_id=int(get_jwt_identity())))
+    if query is None:
+        return jsonify(error='Invalid subscription status filter'), 400
+    result = query.order_by(Subscription.sub_id.desc()).paginate(page=page, per_page=per_page, error_out=False)
+    counts = dict(db.session.query(Subscription.status, db.func.count(Subscription.sub_id)).filter_by(
+        user_id=int(get_jwt_identity())).group_by(Subscription.status).all())
+    return jsonify(items=[serialize(row) for row in result.items], page=page, per_page=per_page,
+                   total=result.total, pages=result.pages, status_counts=counts)
 
 
 @bp.get('/all')
 @role_required('ADMIN')
 def all_subscriptions():
-    rows = Subscription.query.order_by(Subscription.sub_id.desc()).limit(500).all()
-    return jsonify([serialize(subscription) for subscription in rows])
+    pagination = _pagination()
+    if pagination is None:
+        return jsonify(error='Invalid pagination values'), 400
+    page, per_page = pagination
+    query = _filters(Subscription.query)
+    if query is None:
+        return jsonify(error='Invalid subscription status filter'), 400
+    result = query.order_by(Subscription.sub_id.desc()).paginate(page=page, per_page=per_page, error_out=False)
+    return jsonify(items=[serialize(row) for row in result.items], page=page, per_page=per_page,
+                   total=result.total, pages=result.pages)
 
 
 @bp.patch('/<int:sub_id>/<action>')
