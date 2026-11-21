@@ -1,6 +1,11 @@
 import axios from 'axios';
 
-const baseURL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+// Vercel builds must call the hosted API even if VITE_API_URL was not configured.
+// Local development keeps using the local Flask server.
+const defaultApiURL = import.meta.env.DEV
+  ? 'http://localhost:5000/api'
+  : 'https://milk-dairy-management-72ik.onrender.com/api';
+const baseURL = import.meta.env.VITE_API_URL || defaultApiURL;
 export const apiClient = axios.create({ baseURL, timeout: 15000 });
 
 apiClient.interceptors.request.use((config) => {
