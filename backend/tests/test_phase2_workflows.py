@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 from conftest import login
 from extensions import db
@@ -16,11 +17,15 @@ def test_logout_revokes_access_token(client):
 def test_password_reset_is_one_time_and_invalidates_old_tokens(client, app, monkeypatch):
     prior_token = login(client, 'asha@test.com', 'Asha@1234')
     app.config['SMTP_HOST'] = 'smtp.test.invalid'
+    app.config['FRONTEND_ORIGIN'] = 'https://milkroute.example.test'
     sent = []
     monkeypatch.setattr('routes.auth.send_email', lambda address, subject, message: sent.append(message))
     response = client.post('/api/auth/password-reset/request', json={'email': 'asha@test.com'})
     assert response.status_code == 202 and len(sent) == 1
-    token = sent[0].split('one-time token to reset your password: ', 1)[1].splitlines()[0]
+    link = next(line for line in sent[0].splitlines() if line.startswith('https://'))
+    assert urlsplit(link).path == '/login'
+    token = parse_qs(urlsplit(link).fragment).get('reset_token', [None])[0]
+    assert token and token not in sent[0].replace(link, '')
     confirm = client.post('/api/auth/password-reset/confirm', json={
         'token': token, 'password': 'FreshPass123',
     })
@@ -32,6 +37,20 @@ def test_password_reset_is_one_time_and_invalidates_old_tokens(client, app, monk
     assert client.post('/api/auth/login', json={
         'email': 'asha@test.com', 'password': 'FreshPass123',
     }).status_code == 200
+
+
+def test_password_reset_email_failure_does_not_reveal_account_existence(client, app, monkeypatch):
+    app.config['SMTP_HOST'] = 'smtp.test.invalid'
+    app.config['FRONTEND_ORIGIN'] = 'https://milkroute.example.test'
+
+    def fail_delivery(*_args, **_kwargs):
+        raise OSError('simulated SMTP outage')
+
+    monkeypatch.setattr('routes.auth.send_email', fail_delivery)
+    known = client.post('/api/auth/password-reset/request', json={'email': 'asha@test.com'})
+    unknown = client.post('/api/auth/password-reset/request', json={'email': 'nobody@test.com'})
+    assert known.status_code == unknown.status_code == 202
+    assert known.json == unknown.json
 
 
 def test_login_attempts_are_rate_limited(client, app):

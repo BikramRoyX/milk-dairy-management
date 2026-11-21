@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { ArrowRight, Milk, ShieldCheck, Truck, Users } from 'lucide-react';
@@ -14,13 +14,20 @@ const PORTALS = [
 export default function LoginPage() {
   const { user, login } = useAuth();
   const [searchParams] = useSearchParams();
-  const [mode, setMode] = useState(() => searchParams.get('mode') === 'register' ? 'register' : 'login');
+  const resetTokenFromLink = new URLSearchParams(window.location.hash.slice(1)).get('reset_token') || '';
+  const [resetToken, setResetToken] = useState(resetTokenFromLink);
+  const [mode, setMode] = useState(() => resetTokenFromLink ? 'reset-confirm' : searchParams.get('mode') === 'register' ? 'register' : 'login');
   const requestedPortal = (searchParams.get('portal') || '').toUpperCase();
   const [portalRole, setPortalRole] = useState(() => PORTALS.some((portal) => portal.role === requestedPortal) ? requestedPortal : 'CUSTOMER');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const { register, handleSubmit, formState: { errors } } = useForm();
+  useEffect(() => {
+    if (resetTokenFromLink) {
+      window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}`);
+    }
+  }, [resetTokenFromLink]);
   if (user) return <Navigate to={homeFor(user.role)} replace />;
 
   const submit = async (data) => {
@@ -35,10 +42,10 @@ export default function LoginPage() {
       } else if (mode === 'reset-request') {
         const result = await api.post('/auth/password-reset/request', { email: data.email });
         setMessage(result.message);
-        setMode('reset-confirm');
       } else {
-        const result = await api.post('/auth/password-reset/confirm', { token: data.token, password: data.password });
+        const result = await api.post('/auth/password-reset/confirm', { token: resetToken, password: data.password });
         setMessage(result.message);
+        setResetToken('');
         setMode('login');
       }
     } catch (requestError) { setError(requestError.message); } finally { setBusy(false); }
@@ -56,7 +63,7 @@ export default function LoginPage() {
     </section>
     <section className="auth-form-panel"><div className="auth-form-wrap">
       <div className="mobile-brand brand-lockup"><span className="brand-mark"><Milk size={22} /></span><span>Milkroute</span></div>
-      <div className="eyebrow">MILKROUTE PORTAL</div><h2>{title}</h2><p className="muted">{mode === 'login' ? 'Choose the role portal for your account, then sign in.' : mode === 'register' ? 'Create a customer account to browse products, order and manage delivery.' : 'We will send reset instructions when email delivery is configured.'}</p>
+      <div className="eyebrow">MILKROUTE PORTAL</div><h2>{title}</h2><p className="muted">{mode === 'login' ? 'Choose the role portal for your account, then sign in.' : mode === 'register' ? 'Create a customer account to browse products, order and manage delivery.' : mode === 'reset-confirm' ? 'Choose a new password for your account.' : 'Enter your account email. If email recovery is configured, we will send a secure reset link.'}</p>
       {mode === 'login' && <fieldset className="portal-picker"><legend>Choose how you use Milkroute</legend><div className="portal-options">{PORTALS.map(({ role, label, detail, icon: Icon }) => <button key={role} type="button" className={`portal-option ${portalRole === role ? 'portal-option-active' : ''}`} aria-pressed={portalRole === role} onClick={() => { setPortalRole(role); setError(''); setMessage(''); }}><Icon size={17} /><span><strong>{label}</strong><small>{detail}</small></span></button>)}</div></fieldset>}
       <form onSubmit={handleSubmit(submit)} className="auth-form">
         {mode === 'register' && <>
@@ -65,8 +72,7 @@ export default function LoginPage() {
           <FieldInput label="Delivery address" register={register('address', { required: 'Enter your address', maxLength: 2000 })} error={errors.address?.message} autoComplete="street-address" />
           <FieldInput label="Area" register={register('area', { required: 'Enter your area', maxLength: 60 })} error={errors.area?.message} />
         </>}
-        {mode !== 'reset-confirm' && <FieldInput label="Email address" register={register('email', { required: 'Enter your email', pattern: { value: /^\S+@\S+\.\S+$/, message: 'Enter a valid email address' } })} error={errors.email?.message} type="email" autoComplete="email" />}
-        {mode === 'reset-confirm' && <FieldInput label="Reset token" register={register('token', { required: 'Paste the token from your email' })} error={errors.token?.message} autoComplete="one-time-code" />}
+        {(mode === 'login' || mode === 'register' || mode === 'reset-request') && <FieldInput label="Email address" register={register('email', { required: 'Enter your email', pattern: { value: /^\S+@\S+\.\S+$/, message: 'Enter a valid email address' } })} error={errors.email?.message} type="email" autoComplete="email" />}
         {(mode === 'login' || mode === 'register' || mode === 'reset-confirm') && <FieldInput label={mode === 'login' ? 'Password' : 'New password'} register={register('password', { required: 'Enter a password', minLength: { value: 8, message: 'Use at least 8 characters' }, maxLength: 72 })} error={errors.password?.message} type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />}
         {message && <div className="inline-success" role="status">{message}</div>}
         {error && <div className="inline-error" role="alert">{error}</div>}

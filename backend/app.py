@@ -93,12 +93,19 @@ def create_app(config_object=Config):
             db.session.execute(text('SELECT 1'))
             db.session.rollback()
             checks['database'] = 'ok'
-            present_tables = set(inspect(db.engine).get_table_names())
+            schema_inspector = inspect(db.engine)
+            present_tables = set(schema_inspector.get_table_names())
             expected_tables = set(db.metadata.tables)
             missing_tables = expected_tables - present_tables
-            if missing_tables:
-                app.logger.error('Readiness check failed: database schema is incomplete (%s tables missing)',
-                                 len(missing_tables))
+            missing_columns = []
+            for table_name in sorted(expected_tables & present_tables):
+                present_columns = {column['name'] for column in schema_inspector.get_columns(table_name)}
+                expected_columns = {column.name for column in db.metadata.tables[table_name].columns}
+                missing_columns.extend((table_name, name) for name in expected_columns - present_columns)
+            if missing_tables or missing_columns:
+                app.logger.error(
+                    'Readiness check failed: database schema is incomplete (%s tables and %s columns missing)',
+                    len(missing_tables), len(missing_columns))
                 return jsonify(status='unavailable', checks={
                     **checks, 'schema': 'unavailable',
                 }), 503

@@ -429,7 +429,7 @@ function ProductsPage({ role }) {
         <div className="catalog-categories" aria-label="Filter by category">{categories.map((category) => <button key={category} type="button" aria-pressed={catalogCategory === category} className={catalogCategory === category ? 'catalog-category-active' : ''} onClick={() => { setCatalogCategory(category); setCatalogPage(1); }}>{category}</button>)}</div>
         {!isAdmin && <label className="catalog-delivery-date"><CalendarDays size={16} aria-hidden="true" /><span>One-time order delivery date</span><input type="date" min={offsetBusinessDate(1)} max={offsetBusinessDate(60)} value={deliveryDate} onChange={(event) => setDeliveryDate(event.target.value)} /></label>}
       </div>
-      {resource.loading ? <Spinner /> : resource.error ? <ErrorState message={resource.error} onRetry={resource.refresh} /> : visibleProducts.length ? <div className="catalog-grid">
+      {resource.loading ? <Spinner /> : resource.error ? <ErrorState message={resource.error === 'Internal server error' ? 'The catalogue service could not read its database. Try again, or contact your dairy administrator to verify the database migration.' : resource.error} onRetry={resource.refresh} /> : visibleProducts.length ? <div className="catalog-grid">
         {visibleProducts.map((product, index) => {
           const available = product.available !== false && product.is_active !== false;
           return <article className="catalog-card" key={product.product_id} style={{ '--card-index': index }}>

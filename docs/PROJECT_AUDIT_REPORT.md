@@ -336,14 +336,14 @@ This is a read-only check of the published app plus local validation. It does no
 |---|---|---|
 | Vercel landing page | Passed | `https://milk-dairy-management-xi.vercel.app/` returned HTTP 200. |
 | Render readiness | Passed at check time | `https://milk-dairy-management-72ik.onrender.com/api/health/ready` returned `{"checks":{"database":"ok","schema":"ok"},"status":"ok"}`. |
-| Render public products API | HTTP 200, empty catalogue | `/api/products/` returned `items: []`, `total: 0`. Customer purchase/subscription journeys cannot be exercised with an empty catalogue. No production records were inserted. |
+| Render public products API | Failing on latest probe | It previously returned HTTP 200 with `items: []`; the later check returned HTTP 500 with a generic error. The deployed database revision was not read. A mismatch is plausible because current models require columns in revisions `20261120_0002` and `20261121_0003`, but it is not confirmed. No production records were inserted. |
 | Vercel-to-Render CORS preflight | Passed | OPTIONS for `/api/auth/login` allowed the configured Vercel origin and the expected authorization/content-type headers. |
 | Backend suite | Passed with skips | 90 passed, 4 skipped in 77.96s after bringing the branch up to date. The four skipped tests require a disposable MySQL `TEST_DATABASE_URL`; no remote/production DB was used. |
 | Frontend production build | Passed | Vite 8.3.8 production build completed; QR scanner is a separate lazy chunk (368.51 kB raw, 108.47 kB gzip). |
 | Production dependency audit | Passed | `npm audit --omit=dev` reported 0 vulnerabilities. |
 | Python environment | Passed | `pip check` reported no broken requirements; `compileall` completed without errors. |
 | Browser/responsive check | Incomplete | Edge headless screenshots were captured at a requested 320px output width. Landing hero text still appeared clipped at the right edge, so the mobile fix is not accepted as verified; CSS was adjusted again afterward and requires a reliable viewport rerun. No three-role browser E2E run was performed. |
-| Git/deployment alignment | Blocked for release | At the initial check, the local branch was 2 commits behind and had 30 modified/untracked paths. It was subsequently fast-forwarded to `dee83d0`; the restored work is being reviewed for a feature-branch push. Vercel/Render currently serve the separately deployed `main` app. |
+| Git/deployment alignment | Blocked for release | Feature commit `9b3abf1` was pushed to `copilot/functional-dairyflow-app`. Vercel/Render are configured on `main`; these changes are not live. |
 
 ### Release decision
 
@@ -351,4 +351,12 @@ This is a read-only check of the published app plus local validation. It does no
 
 ### Repository follow-up
 
-The local branch was fast-forwarded to GitHub's `dee83d0` before restoring changes. Shared demo credentials and the demo seeder were excluded to preserve the newer production-only account policy. The staged feature changes passed the full SQLite suite (90 passed, 4 MySQL integration tests skipped), Vite production build, `pip check`, Python compilation, staged secret-pattern scan, and `git diff --cached --check`. A feature-branch commit/push does not merge to `main` or deploy the app.
+The local branch was fast-forwarded to GitHub's `dee83d0` before restoring changes. Shared demo credentials and the demo seeder were excluded to preserve the newer production-only account policy. Feature commit `9b3abf1` was pushed; subsequent fixes for schema readiness, reset links, and sidebar scrolling are under validation. A feature-branch push does not merge to `main` or deploy the app.
+
+## User-reported live issue follow-up — 2026-11-21
+
+- The latest read-only production request to `GET /api/products/` returned HTTP 500. Earlier the same endpoint returned HTTP 200 with no items. Current main-branch models query product description/image fields and delivery order linkage that are introduced by migration revisions `20261120_0002` and `20261121_0003`. The live revision was not queried, so a migration mismatch remains a likely cause rather than a confirmed diagnosis.
+- `/api/health/ready` currently checks table presence only on the deployed app. The feature branch now checks required model columns too, so an incomplete schema will be reported as unavailable after that code is deployed.
+- Password recovery now uses a one-time link, with its token in the URL fragment rather than a token field. SMTP failure returns the same generic response for known and unknown accounts. No SMTP service is confirmed on Render, so actual delivery remains unverified.
+- The left navigation scrollbar indicator is hidden in CSS while the menu remains scrollable when its content exceeds viewport height.
+- Revalidated local source: backend **92 passed, 4 MySQL integration tests skipped**, Vite production build passed, migration graph passed (three revisions), `pip check`, compilation, and targeted readiness/reset tests passed. Changes are not applied to Render or production data.

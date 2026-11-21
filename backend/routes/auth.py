@@ -21,7 +21,10 @@ from . import role_required
 
 bp = Blueprint('auth', __name__, url_prefix='/api/auth')
 EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
-GENERIC_RESET_MESSAGE = 'If an active account matches that email, password reset instructions have been sent.'
+GENERIC_RESET_MESSAGE = (
+    'If an active account matches and email recovery is configured, a secure reset link will be sent. '
+    'If you do not receive one, contact your dairy administrator.'
+)
 
 
 def hash_password(password):
@@ -208,13 +211,19 @@ def request_password_reset():
         ))
         db.session.flush()
         try:
+            frontend_origin = str(current_app.config.get('FRONTEND_ORIGIN', '')).split(',')[0].strip().rstrip('/')
+            if not frontend_origin.startswith('https://') and current_app.config.get('APP_ENV') in ('staging', 'production'):
+                raise ValueError('A secure frontend origin is required for password reset links')
+            reset_link = f'{frontend_origin}/login#reset_token={raw_token}'
             send_email(user.email, 'MilkRoute password reset',
-                       f'Use this one-time token to reset your password: {raw_token}\n'
-                       f'It expires in {current_app.config.get("PASSWORD_RESET_MINUTES", 30)} minutes.')
+                       f'Open this one-time link to choose a new password:\n{reset_link}\n'
+                       f'The link expires in {current_app.config.get("PASSWORD_RESET_MINUTES", 30)} minutes. '
+                       'If you did not request this change, ignore this email.')
         except Exception:
             db.session.rollback()
             current_app.logger.exception('Password reset email delivery failed')
-            return jsonify(error='Password reset service is temporarily unavailable'), 503
+            # Keep the public response identical for known and unknown accounts.
+            return jsonify(message=GENERIC_RESET_MESSAGE), 202
         record_audit(user.user_id, 'auth.password_reset_requested', 'user', user.user_id)
         db.session.commit()
     return jsonify(message=GENERIC_RESET_MESSAGE), 202

@@ -1,5 +1,6 @@
 from extensions import db
 from models import Product
+from sqlalchemy import text
 
 
 def test_health(client):
@@ -33,6 +34,19 @@ def test_readiness_passes_with_application_schema(client):
 def test_readiness_requires_application_schema(client, app):
     with app.app_context():
         db.drop_all()
+
+    response = client.get('/api/health/ready')
+    assert response.status_code == 503
+    assert response.json == {
+        'status': 'unavailable',
+        'checks': {'database': 'ok', 'schema': 'unavailable'},
+    }
+
+
+def test_readiness_requires_columns_used_by_application(client, app):
+    with app.app_context():
+        db.session.execute(text('ALTER TABLE products DROP COLUMN image_url'))
+        db.session.commit()
 
     response = client.get('/api/health/ready')
     assert response.status_code == 503
