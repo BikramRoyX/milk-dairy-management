@@ -14,6 +14,8 @@ The owner supplied [https://milk-dairy-management-xi.vercel.app/](https://milk-d
 
 There are no shared demo accounts or prefilled demo credentials on the login page. Customers can create their own accounts through registration. Admin and delivery accounts must be provisioned by an authorized administrator.
 
+For a new database, create the initial administrator from the backend environment after migrations have been applied: run `flask --app app:app create-admin` from `backend/` and follow the prompts. The command refuses to run once an administrator already exists, and reads the password without echoing it. Keep the database URL in a local environment variable or the hosting provider's secret settings; never paste it into chat or commit it. After the first administrator signs in, create delivery-executive accounts from **Admin → Employees**. Public sign-up always creates a customer, even if a caller submits a different role.
+
 ### Role-specific sign-in and workspaces
 
 The sign-in page offers three portals: **Customer**, **Dairy administrator** (the synopsis's Administrator role), and **Delivery executive**. Use `/login?portal=customer`, `/login?portal=admin`, or `/login?portal=delivery` to open a portal directly. The API checks that the selected portal matches the account's stored role before issuing a JWT. Customer self-registration creates only a CUSTOMER account; an administrator creates delivery-executive accounts. There is no public administrator signup. After sign-in, each role receives its own route set and navigation. These are distinct role-specific experiences using one authentication service, consistent with the synopsis's “Login page (All)” design.
@@ -28,6 +30,8 @@ The sign-in page offers three portals: **Customer**, **Dairy administrator** (th
 - **AI coding assistance:** Codex
 
 SQLite is used for fast isolated unit tests. CI validates migrations and integration behavior on disposable MySQL 8. TiDB Cloud Starter is MySQL-compatible but is not Oracle MySQL 8; confirm that your evaluator accepts it if the synopsis requires the exact engine. Production and staging connections require MySQL TLS. Celery/Redis scheduling and SMTP email are opt-in because each needs separately configured services/credentials.
+
+Password recovery sends a one-time, expiring email link only when SMTP is configured on the backend. Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, and any provider-required `SMTP_USER`/`SMTP_PASS` in Render's secret environment settings. The customer opens the emailed link, chooses a new password, and then signs in with that password. Without a working SMTP configuration, the app intentionally does not reveal or return reset tokens in its API response.
 
 ## Configure the production environment
 

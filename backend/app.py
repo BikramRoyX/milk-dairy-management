@@ -142,6 +142,47 @@ def create_app(config_object=Config):
         db.session.rollback()
         return jsonify(error='Internal server error'), 500
 
+    @app.cli.command('create-admin')
+    def create_admin_command():
+        """Create the first administrator for an initialized database."""
+        import click
+        from sqlalchemy.exc import IntegrityError
+        from models import User
+        from routes.auth import EMAIL_RE, _password_is_valid, hash_password
+
+        if User.query.filter_by(role='ADMIN').first():
+            raise click.ClickException(
+                'An administrator already exists. Sign in and manage staff from the Admin workspace.'
+            )
+
+        name = click.prompt('Administrator full name').strip()
+        email = click.prompt('Administrator email').strip().lower()
+        phone = click.prompt('Phone number').strip()
+        address = click.prompt('Business address').strip()
+        area = click.prompt('Delivery area').strip()
+        password = click.prompt('Password (minimum 8 characters)', hide_input=True,
+                                confirmation_prompt=True)
+        if (not name or len(name) > 100 or not EMAIL_RE.fullmatch(email) or len(email) > 150
+                or not phone or len(phone) > 15 or not address or not area or len(area) > 60
+                or not _password_is_valid(password)):
+            raise click.ClickException('Invalid administrator details; no account was created.')
+        if User.query.filter_by(email=email).first():
+            raise click.ClickException('That email is already registered.')
+
+        try:
+            user = User(name=name, email=email, password_hash=hash_password(password),
+                        role='ADMIN', phone=phone, address=address, area=area)
+            db.session.add(user)
+            db.session.commit()
+        except IntegrityError as error:
+            db.session.rollback()
+            raise click.ClickException('Could not create administrator; check for an existing account.') from error
+        except Exception as error:
+            db.session.rollback()
+            app.logger.exception('Administrator bootstrap failed')
+            raise click.ClickException('Could not create administrator; check database connectivity.') from error
+        click.echo(f'Administrator account created for {email}. You can now sign in using the Admin portal.')
+
     return app
 
 
