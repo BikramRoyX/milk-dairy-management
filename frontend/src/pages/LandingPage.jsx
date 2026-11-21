@@ -99,7 +99,7 @@ export default function LandingPage() {
 
       <section className="landing-section landing-features" id="features">
         <div className="landing-section-heading"><span className="landing-section-kicker">THE PLATFORM</span><h2>Everything your daily dairy work needs.</h2><p>Clear tools for the jobs that keep products moving from inventory to a customer's door.</p></div>
-        <div className="landing-feature-grid">{features.map(({ icon: Icon, title, copy }) => <article className="landing-feature-card" key={title}>
+        <div className="landing-feature-grid">{features.map(({ icon: Icon, title, copy }, index) => <article className="landing-feature-card" key={title}>
           <div className={`landing-feature-icon feature-tone-${index % 3}`}><Icon size={20} strokeWidth={1.8} /></div><h3>{title}</h3><p>{copy}</p><span className="feature-card-index">0{index + 1}</span>
         </article>)}</div>
       </section>
