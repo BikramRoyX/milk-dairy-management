@@ -20,7 +20,9 @@ export function AuthProvider({ children }) {
     return result;
   }, []);
   const logout = useCallback(async () => {
-    try { if (sessionStorage.getItem('token')) await api.post('/auth/logout', {}); } finally {
+    try { if (sessionStorage.getItem('token')) await api.post('/auth/logout', {}); } catch {
+      // Always clear local credentials; the server-side token has a bounded expiry.
+    } finally {
       sessionStorage.removeItem('token');
       sessionStorage.removeItem('user');
       sessionStorage.removeItem('milkroute-cart');

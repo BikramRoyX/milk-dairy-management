@@ -140,6 +140,8 @@ class Config:
     LOGIN_MAX_ATTEMPTS = int(os.getenv("LOGIN_MAX_ATTEMPTS", "5"))
     LOGIN_WINDOW_SECONDS = int(os.getenv("LOGIN_WINDOW_SECONDS", "900"))
     PASSWORD_RESET_MINUTES = int(os.getenv("PASSWORD_RESET_MINUTES", "30"))
+    # Required only when public administrator registration is enabled.
+    ADMIN_REGISTRATION_KEY = os.getenv("ADMIN_REGISTRATION_KEY")
     DB_SSL_ENABLED = _truthy(os.getenv(
         "DB_SSL_ENABLED", "true" if APP_ENV in {"staging", "production"} else "false"
     ))

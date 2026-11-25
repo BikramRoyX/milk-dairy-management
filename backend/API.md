@@ -6,10 +6,10 @@ Base path: `/api`. JSON endpoints use `Content-Type: application/json`. Protecte
 
 | Method | Path | Access | Request / result |
 |---|---|---|---|
-| POST | `/auth/register` | Public | `{name,email,password,phone,address,area}`; creates a customer and default address. |
+| POST | `/auth/register` | Public, rate limited | `{name,email,password,phone,address,area,role}` where role is `CUSTOMER`, `ADMIN`, or `DELIVERY` (defaults to `CUSTOMER`). Customers receive a default address. Delivery accounts receive an executive profile but remain inactive until an administrator approves them. Admin signup requires the deployment-only `ADMIN_REGISTRATION_KEY` sent as `admin_registration_key`; it is disabled when no valid key is configured. |
 | POST | `/auth/login` | Public, rate limited | `{email,password,portal?}`; optional `portal` is `ADMIN`, `CUSTOMER`, or `DELIVERY` and must match the account role. Returns access token and user only for matching credentials/portal. Omitting `portal` preserves API-client compatibility. |
 | POST | `/auth/logout` | Any signed-in role | Revokes current JWT; later use is rejected. |
-| POST | `/auth/password-reset/request` | Public | `{email}`; generic response prevents account enumeration. When SMTP is configured, sends a one-time link to the frontend. |
+| POST | `/auth/password-reset/request` | Public | `{email}`; generic response prevents account enumeration. When SMTP is configured, sends a one-time link to the frontend; the link displays the account email and opens the new-password form. |
 | POST | `/auth/password-reset/confirm` | Public | `{token,password}`; frontend reads the one-time token from the link fragment and submits it automatically. Consumes the token and invalidates existing JWTs. |
 | POST | `/auth/staff` | ADMIN | Creates DELIVERY user and delivery-executive profile. Requires `{name,email,password,phone,address,area,assigned_area}`; optional `vehicle_number`. |
 | GET | `/auth/staff` | ADMIN | Lists delivery executives and active status. |

@@ -4,6 +4,7 @@ import ipaddress
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
 
 import bcrypt
 from flask import Blueprint, current_app, jsonify, request
@@ -107,6 +108,23 @@ def register():
     fields = ('name', 'email', 'password', 'phone', 'address', 'area')
     if any(not isinstance(data.get(key), str) or not data[key].strip() for key in fields):
         return jsonify(error='All fields are required'), 400
+    role = data.get('role', 'CUSTOMER')
+    if not isinstance(role, str) or role not in {'ADMIN', 'CUSTOMER', 'DELIVERY'}:
+        return jsonify(error='Choose a valid account role'), 400
+    vehicle_number = data.get('vehicle_number', '')
+    if role == 'DELIVERY' and (not isinstance(vehicle_number, str) or len(vehicle_number.strip()) > 20):
+        return jsonify(error='Invalid vehicle number'), 400
+    if role == 'ADMIN':
+        registration_key = current_app.config.get('ADMIN_REGISTRATION_KEY')
+        submitted_key = data.get('admin_registration_key')
+        placeholder_key = (not isinstance(registration_key, str)
+                           or len(registration_key) < 32
+                           or registration_key.lower().startswith(('replace-with-', 'set-a-', 'set_a_'))
+                           or 'placeholder' in registration_key.lower())
+        if placeholder_key:
+            return jsonify(error='Administrator self-registration is not enabled. Contact the deployment owner.'), 503
+        if not isinstance(submitted_key, str) or not hmac.compare_digest(registration_key, submitted_key):
+            return jsonify(error='The administrator registration key is invalid'), 403
     email = data['email'].strip().lower()
     name, phone, address, area = (data[key].strip() for key in ('name', 'phone', 'address', 'area'))
     password = data['password']
@@ -115,19 +133,27 @@ def register():
         return jsonify(error='Invalid registration details'), 400
     if User.query.filter_by(email=email).first():
         return jsonify(error='Email already registered'), 409
-    user = User(name=name, email=email, password_hash=hash_password(password), role='CUSTOMER',
-                phone=phone, address=address, area=area)
+    user = User(name=name, email=email, password_hash=hash_password(password), role=role,
+                phone=phone, address=address, area=area, is_active=role != 'DELIVERY')
     try:
         db.session.add(user)
         db.session.flush()
-        db.session.add(CustomerAddress(user_id=user.user_id, label='Home', address=address,
-                                       area=area, phone=phone, is_default=True))
+        if role == 'CUSTOMER':
+            db.session.add(CustomerAddress(user_id=user.user_id, label='Home', address=address,
+                                           area=area, phone=phone, is_default=True))
+        elif role == 'DELIVERY':
+            db.session.add(DeliveryExec(user_id=user.user_id, assigned_area=area,
+                                        vehicle_number=vehicle_number.strip() or None,
+                                        is_active=False))
         record_audit(user.user_id, 'auth.register', 'user', user.user_id)
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
         return jsonify(error='Email already registered'), 409
-    return jsonify(message='Registered', user_id=user.user_id), 201
+    message = ('Delivery account created. An administrator must activate it before you can sign in.'
+               if role == 'DELIVERY' else 'Registered')
+    return jsonify(message=message, user_id=user.user_id, role=role,
+                   pending_approval=role == 'DELIVERY'), 201
 
 
 def _login_bucket(email):
@@ -214,7 +240,8 @@ def request_password_reset():
             frontend_origin = str(current_app.config.get('FRONTEND_ORIGIN', '')).split(',')[0].strip().rstrip('/')
             if not frontend_origin.startswith('https://') and current_app.config.get('APP_ENV') in ('staging', 'production'):
                 raise ValueError('A secure frontend origin is required for password reset links')
-            reset_link = f'{frontend_origin}/login#reset_token={raw_token}'
+            reset_link = (f'{frontend_origin}/login#reset_token={raw_token}'
+                          f'&email={quote(user.email, safe="")}')
             send_email(user.email, 'MilkRoute password reset',
                        f'Open this one-time link to choose a new password:\n{reset_link}\n'
                        f'The link expires in {current_app.config.get("PASSWORD_RESET_MINUTES", 30)} minutes. '
