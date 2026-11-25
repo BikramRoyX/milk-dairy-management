@@ -182,7 +182,7 @@ function CustomerHome() {
   const recommended = (products.data?.items || []).filter((product) => product.available).slice(0, 4);
   const defaultAddress = profile.data?.addresses?.find((address) => address.is_default) || profile.data?.addresses?.[0];
   return <>
-    <PageTitle eyebrow="YOUR MILKROUTE" title={`${customerGreeting()}, ${firstName(profile.data?.name, user?.name, user?.email)}`} description="Your next delivery, orders, and account at a glance." action={<Link className="customer-address-link" to="/customer/profile"><MapPin size={16} /><span>{defaultAddress?.label || 'Delivery address'} · {defaultAddress?.address || profile.data?.address || 'Add your address'}</span><ChevronRight size={16} /></Link>} />
+    <PageTitle eyebrow="YOUR MILKROUTE" title={`${customerGreeting()}, ${accountDisplayName(profile.data?.name, user?.name, user?.email)}`} description="Your next delivery, orders, and account at a glance." action={<Link className="customer-address-link" to="/customer/profile"><MapPin size={16} /><span>{defaultAddress?.label || 'Delivery address'} · {defaultAddress?.address || profile.data?.address || 'Add your address'}</span><ChevronRight size={16} /></Link>} />
     {loading ? <Spinner /> : error ? <ErrorState message={error} onRetry={() => [profile.refresh(), orders.refresh(), subscriptions.refresh(), deliveries.refresh(), products.refresh(), bills.refresh()]} /> : <>
       <section className="customer-home-delivery" aria-labelledby="customer-next-delivery-heading">
         <div className="customer-home-delivery-copy"><span className="customer-home-eyebrow"><Truck size={15} /> NEXT DELIVERY</span><h2 id="customer-next-delivery-heading">{nextDelivery ? nextDelivery.product : 'No delivery scheduled yet'}</h2>
@@ -221,14 +221,13 @@ function CustomerHome() {
   </>;
 }
 
-function firstName(...values) {
+function accountDisplayName(...values) {
   const value = values.find((candidate) => typeof candidate === 'string' && candidate.trim() && !candidate.includes('@'));
-  if (value) return value.trim().split(/\s+/)[0];
+  if (value) return value.trim();
   const email = values.find((candidate) => typeof candidate === 'string' && candidate.includes('@'));
   const localPart = email?.split('@')[0]?.replace(/[._-]+/g, ' ').trim();
   if (!localPart) return 'there';
-  const first = localPart.split(/\s+/)[0];
-  return first.charAt(0).toUpperCase() + first.slice(1);
+  return localPart.split(/\s+/).map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(' ');
 }
 
 function customerGreeting() {

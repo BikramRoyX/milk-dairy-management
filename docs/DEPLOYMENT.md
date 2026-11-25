@@ -41,6 +41,7 @@ Required environment settings:
 - `DATABASE_URL` using `mysql+pymysql`.
 - Independent random `JWT_SECRET_KEY` and `QR_SECRET` values, each at least 32 characters.
 - `FRONTEND_ORIGIN` set to the exact HTTPS Vercel origin.
+- `ADMIN_REGISTRATION_KEY` is optional; when configured, it must be a unique secret of at least 32 characters and is required for public admin self-registration. Store it only in Render's environment settings. Never use an unrestricted public admin signup without this key.
 - `DB_SSL_ENABLED=true`; set `DB_SSL_CA` to the TiDB CA secret-file path.
 - Pool settings sized to the database plan's connection limit.
 

@@ -25,6 +25,7 @@ def test_password_reset_is_one_time_and_invalidates_old_tokens(client, app, monk
     link = next(line for line in sent[0].splitlines() if line.startswith('https://'))
     assert urlsplit(link).path == '/login'
     token = parse_qs(urlsplit(link).fragment).get('reset_token', [None])[0]
+    assert parse_qs(urlsplit(link).fragment).get('email') == ['asha@test.com']
     assert token and token not in sent[0].replace(link, '')
     confirm = client.post('/api/auth/password-reset/confirm', json={
         'token': token, 'password': 'FreshPass123',

@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt_identity
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 
 from extensions import db
 from models import Product, StockMovement
@@ -101,9 +101,15 @@ def listing():
     if search:
         query = query.filter(or_(Product.name.ilike(f'%{search[:100]}%'),
                                  Product.category.ilike(f'%{search[:50]}%')))
-    result = query.order_by(Product.category, Product.name).paginate(page=page, per_page=per_page, error_out=False)
-    return jsonify(items=[serialize(product) for product in result.items], page=page,
-                   per_page=per_page, total=result.total, pages=result.pages)
+    # Keep the public catalogue pagination SQL simple for MySQL-compatible TiDB.
+    # Use a direct COUNT(column) plus LIMIT/OFFSET for MySQL-compatible TiDB.
+    # Query.count() wraps the filtered selection in a derived table, which can
+    # fail on some TiDB versions even though a direct COUNT works.
+    total = query.order_by(None).with_entities(func.count(Product.product_id)).scalar() or 0
+    items = query.order_by(Product.category, Product.name).offset((page - 1) * per_page).limit(per_page).all()
+    pages = (total + per_page - 1) // per_page
+    return jsonify(items=[serialize(product) for product in items], page=page,
+                   per_page=per_page, total=total, pages=pages)
 
 
 @bp.get('/categories')

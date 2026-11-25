@@ -1,5 +1,5 @@
 from extensions import db
-from models import Product
+from models import DeliveryExec, Product, User
 from sqlalchemy import text
 
 
@@ -73,6 +73,44 @@ def test_customer_registration_and_login(client):
     assert login.status_code == 200
     assert login.json['role'] == 'CUSTOMER'
     assert login.json.get('access_token')
+
+
+def test_public_delivery_registration_stays_inactive_until_admin_approval(client, app):
+    response = client.post('/api/auth/register', json={
+        'name': 'New Executive', 'email': 'driver@example.test',
+        'password': 'valid-demo-password', 'phone': '222',
+        'address': '2 Route Road', 'area': 'North', 'role': 'DELIVERY',
+    })
+    assert response.status_code == 201
+    assert response.json['pending_approval'] is True
+    with app.app_context():
+        user = User.query.filter_by(email='driver@example.test').one()
+        executive = DeliveryExec.query.filter_by(user_id=user.user_id).one()
+        assert user.role == 'DELIVERY' and not user.is_active
+        assert not executive.is_active
+    denied = client.post('/api/auth/login', json={
+        'email': 'driver@example.test', 'password': 'valid-demo-password',
+    })
+    assert denied.status_code == 401
+
+
+def test_public_admin_registration_requires_deployment_key(client, app):
+    payload = {
+        'name': 'New Admin', 'email': 'new-admin@example.test',
+        'password': 'valid-demo-password', 'phone': '333',
+        'address': 'Dairy Office', 'area': 'North', 'role': 'ADMIN',
+        'admin_registration_key': 'guessable-key',
+    }
+    assert client.post('/api/auth/register', json=payload).status_code == 503
+    app.config['ADMIN_REGISTRATION_KEY'] = 'a' * 40
+    assert client.post('/api/auth/register', json=payload).status_code == 403
+    payload['admin_registration_key'] = 'a' * 40
+    response = client.post('/api/auth/register', json=payload)
+    assert response.status_code == 201
+    login = client.post('/api/auth/login', json={
+        'email': payload['email'], 'password': payload['password'], 'portal': 'ADMIN',
+    })
+    assert login.status_code == 200 and login.json['role'] == 'ADMIN'
 
 
 def test_public_registration_is_rate_limited(client, app):

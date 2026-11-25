@@ -37,9 +37,6 @@ export default function LandingPage() {
         <Link className="landing-brand" to="/" aria-label="Milkroute home">
           <span className="landing-brand-mark"><Milk size={20} /></span><span>Milkroute</span>
         </Link>
-        <nav className="landing-nav" aria-label="Main navigation">
-          <a href="#features">Features</a><a href="#products">Products</a><a href="#about">About</a>
-        </nav>
         <div className="landing-nav-actions"><Link to="/login" className="landing-login">Login</Link><Link to="/login?mode=register" className="landing-button landing-button-small">Get started <ArrowRight size={15} /></Link></div>
       </div>
     </header>
