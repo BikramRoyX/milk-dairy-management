@@ -32,7 +32,16 @@ export default function LoginPage() {
     }
   }, [resetTokenFromLink]);
   if (user) {
-    const activePortal = PORTALS.find((portal) => portal.role === user.role) || PORTALS[0];
+    const activePortal = PORTALS.find((portal) => portal.role === user.role);
+    if (!activePortal) return <main className="auth-session-page">
+      <section className="auth-session-card" aria-labelledby="unverified-role-title">
+        <Link className="brand-lockup auth-session-brand" to="/"><span className="brand-mark"><Milk size={22} /></span><span>Milkroute</span></Link>
+        <div className="eyebrow">ACCOUNT ACCESS</div>
+        <h1 id="unverified-role-title">We couldn’t verify your account role.</h1>
+        <p className="muted">For your security, Milkroute won’t open a workspace until the backend confirms whether this account is an administrator, customer, or delivery executive.</p>
+        <div className="auth-session-actions"><Button disabled={switchingAccount} onClick={async () => { setSwitchingAccount(true); await logout(); }}>{switchingAccount ? 'Signing out…' : 'Sign out and sign in again'} <ArrowRight size={16} /></Button></div>
+      </section>
+    </main>;
     const ActiveIcon = activePortal.icon;
     return <main className="auth-session-page">
       <section className="auth-session-card" aria-labelledby="active-session-title">
@@ -58,6 +67,9 @@ export default function LoginPage() {
         await login(data.email, data.password, portalRole);
       } else if (mode === 'register') {
         const result = await api.post('/auth/register', { ...data, role: portalRole });
+        if (result.role !== portalRole) {
+          throw new Error('The backend did not confirm the selected account role. The frontend and backend deployments may be out of sync; ask the administrator to align both deployments before using this account.');
+        }
         setMessage(result.message || 'Your account is ready. You can sign in now.');
         setMode('login');
       } else if (mode === 'reset-request') {
@@ -122,5 +134,6 @@ export default function LoginPage() {
 export function homeFor(role) {
   if (role === 'ADMIN') return '/admin/overview';
   if (role === 'DELIVERY') return '/delivery/today';
-  return '/customer/home';
+  if (role === 'CUSTOMER') return '/customer/home';
+  return '/login?error=unverified-role';
 }
