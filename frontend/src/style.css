@@ -284,6 +284,16 @@ tbody tr:hover { background: #fbfcfa; }
 @keyframes logout-progress-slide { from { transform: translateX(-110%); } to { transform: translateX(310%); } }
 .auth-footnote { margin: 22px 0 0; border-top: 1px solid #edf0ed; padding-top: 15px; color: #89948c; font-size: 10px; line-height: 1.6; }
 .auth-form-wrap .mobile-brand { display: none; }
+.auth-session-page { display: grid; min-height: 100vh; place-items: center; padding: 24px; background: radial-gradient(circle at 12% 15%, #e8f1e6 0, transparent 32%), #f5f7f3; }
+.auth-session-card { width: min(460px, 100%); border: 1px solid #e4eae3; border-radius: 20px; padding: clamp(24px, 5vw, 40px); background: #fff; box-shadow: 0 22px 65px #193d2512; }
+.auth-session-brand { margin-bottom: 35px; color: var(--green-900); text-decoration: none; }
+.auth-session-icon { display: grid; width: 52px; height: 52px; margin-bottom: 22px; place-items: center; border: 1px solid #dce9dc; border-radius: 15px; background: #f0f6ee; color: #34734a; }
+.auth-session-card h1 { margin: 9px 0; color: #1f3025; font-family: Manrope, sans-serif; font-size: clamp(25px, 5vw, 32px); letter-spacing: -.05em; line-height: 1.2; }
+.auth-session-card > .muted { margin: 0; font-size: 12px; line-height: 1.7; }
+.auth-session-actions { display: grid; gap: 12px; margin-top: 25px; }
+.auth-session-actions .button { width: 100%; min-height: 45px; justify-content: space-between; }
+.auth-session-actions > a { justify-self: center; color: #41694c; font-size: 11px; font-weight: 700; text-decoration: none; }
+.auth-session-actions > a:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 @media (max-width: 1120px) {
   .sidebar { width: 226px; }

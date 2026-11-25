@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Navigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { ArrowRight, Milk, ShieldCheck, ShoppingBasket, Repeat2, Truck, Users } from 'lucide-react';
 import { api } from '../api.js';
@@ -12,7 +12,7 @@ const PORTALS = [
   { role: 'DELIVERY', label: 'Delivery executive', detail: 'View routes and verify drops', icon: Truck },
 ];
 export default function LoginPage() {
-  const { user, login } = useAuth();
+  const { user, login, logout } = useAuth();
   const [searchParams] = useSearchParams();
   const resetParams = new URLSearchParams(window.location.hash.slice(1));
   const resetTokenFromLink = resetParams.get('reset_token') || '';
@@ -22,6 +22,7 @@ export default function LoginPage() {
   const requestedPortal = (searchParams.get('portal') || '').toUpperCase();
   const [portalRole, setPortalRole] = useState(() => PORTALS.some((portal) => portal.role === requestedPortal) ? requestedPortal : 'CUSTOMER');
   const [busy, setBusy] = useState(false);
+  const [switchingAccount, setSwitchingAccount] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const { register, handleSubmit, formState: { errors } } = useForm({ defaultValues: { email: resetEmail } });
@@ -30,7 +31,25 @@ export default function LoginPage() {
       window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}`);
     }
   }, [resetTokenFromLink]);
-  if (user) return <Navigate to={homeFor(user.role)} replace />;
+  if (user) {
+    const activePortal = PORTALS.find((portal) => portal.role === user.role) || PORTALS[0];
+    const ActiveIcon = activePortal.icon;
+    return <main className="auth-session-page">
+      <section className="auth-session-card" aria-labelledby="active-session-title">
+        <Link className="brand-lockup auth-session-brand" to="/"><span className="brand-mark"><Milk size={22} /></span><span>Milkroute</span></Link>
+        <div className="auth-session-icon"><ActiveIcon size={24} /></div>
+        <div className="eyebrow">ACTIVE ACCOUNT</div>
+        <h1 id="active-session-title">You’re signed in as {activePortal.label}.</h1>
+        <p className="muted">This browser is currently using the {activePortal.label.toLowerCase()} workspace. Sign out before choosing a different role.</p>
+        <div className="auth-session-actions">
+          <Button disabled={switchingAccount} onClick={async () => { setSwitchingAccount(true); await logout(); }}>
+            {switchingAccount ? 'Signing out…' : 'Sign out and switch account'} <ArrowRight size={16} />
+          </Button>
+          <Link to={homeFor(user.role)}>Continue to {activePortal.label} workspace</Link>
+        </div>
+      </section>
+    </main>;
+  }
 
   const submit = async (data) => {
     setBusy(true); setError(''); setMessage('');
