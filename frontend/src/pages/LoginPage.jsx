@@ -11,16 +11,15 @@ const PORTALS = [
   { role: 'ADMIN', label: 'Dairy administrator', detail: 'Staff, stock, billing & reports', destination: '/admin/overview', icon: Milk },
   { role: 'DELIVERY', label: 'Delivery executive', detail: 'Today’s route & QR confirmation', destination: '/delivery/today', icon: Truck },
 ];
+const SIGNUP_PORTALS = PORTALS.filter(({ role }) => role !== 'DELIVERY');
 const ACCESS_GUIDANCE = {
   CUSTOMER: {
     title: 'Customer account',
     description: 'New to Milkroute? Create a customer account below, then sign in to shop and manage deliveries.',
   },
   ADMIN: {
-    title: 'How to get administrator access',
-    description: 'There is no admin signup on this website. The deployment owner creates the first admin login ID (email) and password from the backend.',
-    command: 'flask --app app:app create-admin',
-    detail: 'Run in Render Shell or a local terminal opened in backend/, after database migrations. It prompts for the admin’s details. The command only creates the first admin; contact the deployment owner for further admin access.',
+    title: 'Administrator registration requires a key',
+    description: 'The deployment owner must configure ADMIN_REGISTRATION_KEY in the backend’s private environment and share it with approved administrators. The key is checked by the API and is never placed in the frontend.',
   },
   DELIVERY: {
     title: 'How delivery staff get access',
@@ -38,13 +37,14 @@ export default function LoginPage() {
   const [resetToken, setResetToken] = useState(resetTokenFromLink);
   const [mode, setMode] = useState(() => resetTokenFromLink ? 'reset-confirm' : searchParams.get('mode') === 'register' ? 'register' : 'login');
   const requestedPortal = (searchParams.get('portal') || '').toUpperCase();
-  const [portalRole, setPortalRole] = useState(() => searchParams.get('mode') !== 'register'
-    && PORTALS.some((portal) => portal.role === requestedPortal) ? requestedPortal : 'CUSTOMER');
+  const [portalRole, setPortalRole] = useState(() => searchParams.get('mode') === 'register'
+    ? requestedPortal === 'ADMIN' ? 'ADMIN' : 'CUSTOMER'
+    : PORTALS.some((portal) => portal.role === requestedPortal) ? requestedPortal : 'CUSTOMER');
   const [busy, setBusy] = useState(false);
   const [switchingAccount, setSwitchingAccount] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const { register, handleSubmit, formState: { errors } } = useForm({ defaultValues: { email: resetEmail } });
+  const { register, handleSubmit, resetField, formState: { errors } } = useForm({ defaultValues: { email: resetEmail } });
   useEffect(() => {
     if (resetTokenFromLink) {
       window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}`);
@@ -95,7 +95,10 @@ export default function LoginPage() {
         if (result.role !== portalRole) {
           throw new Error('The backend did not confirm the selected account role. The frontend and backend deployments may be out of sync; ask the administrator to align both deployments before using this account.');
         }
-        setMessage('Customer account created. Sign in to open your customer workspace.');
+        if (portalRole === 'ADMIN') resetField('admin_registration_key');
+        setMessage(portalRole === 'ADMIN'
+          ? 'Administrator account created. Sign in to open the admin workspace.'
+          : 'Customer account created. Sign in to open your customer workspace.');
         setMode('login');
       } else if (mode === 'reset-request') {
         const result = await api.post('/auth/password-reset/request', { email: data.email });
@@ -116,12 +119,12 @@ export default function LoginPage() {
     : portalRole === 'DELIVERY' ? 'Delivery account email' : 'Email address';
   const passwordLabel = mode === 'login' && portalRole === 'ADMIN' ? 'Administrator password'
     : mode === 'login' ? 'Password' : 'New password';
-  const title = mode === 'login' ? `Sign in · ${selectedPortal.label}` : mode === 'register' ? 'Create your customer account' : mode === 'reset-request' ? 'Reset your password' : 'Set a new password';
+  const title = mode === 'login' ? `Sign in · ${selectedPortal.label}` : mode === 'register' ? `Create your ${portalRole === 'ADMIN' ? 'administrator' : 'customer'} account` : mode === 'reset-request' ? 'Reset your password' : 'Set a new password';
   return <main className="auth-page" data-auth-mode={mode}>
     <section className="auth-brand-panel">
       <div className="brand-lockup"><span className="brand-mark"><Milk size={24} /></span><span>Milkroute</span></div>
-      <div className="auth-brand-copy"><div className="eyebrow eyebrow-light">MILK DAIRY MANAGEMENT</div><h1>{mode === 'login' ? `Your ${selectedPortal.label.toLowerCase()} workspace, ready.` : mode === 'register' ? 'Fresh dairy essentials, delivered.' : mode === 'reset-confirm' ? 'Set a fresh password, then get back to work.' : 'Get secure access back to your account.'}</h1><p>{mode === 'login' ? `${selectedPortal.detail}. Sign in to open the workspace for your account.` : mode === 'register' ? 'Create a customer account to browse products, manage subscriptions, and follow your deliveries.' : 'Milkroute uses a private, one-time email link to protect your account recovery.'}</p>
-        {(mode === 'login' || mode === 'register') && <div className="auth-workflow" aria-label="Milkroute workflow overview">
+      <div className="auth-brand-copy"><div className="eyebrow eyebrow-light">MILK DAIRY MANAGEMENT</div><h1>{mode === 'login' ? `Your ${selectedPortal.label.toLowerCase()} workspace, ready.` : mode === 'register' && portalRole === 'ADMIN' ? 'Secure access for your dairy team.' : mode === 'register' ? 'Fresh dairy essentials, delivered.' : mode === 'reset-confirm' ? 'Set a fresh password, then get back to work.' : 'Get secure access back to your account.'}</h1><p>{mode === 'login' ? `${selectedPortal.detail}. Sign in to open the workspace for your account.` : mode === 'register' && portalRole === 'ADMIN' ? 'Create an administrator account with the private registration key provided by the deployment owner.' : mode === 'register' ? 'Create a customer account to browse products, manage subscriptions, and follow your deliveries.' : 'Milkroute uses a private, one-time email link to protect your account recovery.'}</p>
+        {(mode === 'login' || mode === 'register') && portalRole === 'CUSTOMER' && <div className="auth-workflow" aria-label="Milkroute workflow overview">
           <div className="auth-workflow-heading"><span>ONE CONNECTED WORKFLOW</span><span className="auth-workflow-dot" aria-hidden="true" /></div>
           <div className="auth-workflow-item"><span className="auth-workflow-icon"><ShoppingBasket size={17} /></span><span><strong>Choose products</strong><small>Browse the dairy catalogue</small></span><ArrowRight size={15} className="auth-workflow-arrow" /></div>
           <div className="auth-workflow-item"><span className="auth-workflow-icon"><Repeat2 size={17} /></span><span><strong>Set a milk plan</strong><small>Manage recurring subscriptions</small></span><ArrowRight size={15} className="auth-workflow-arrow" /></div>
@@ -133,7 +136,7 @@ export default function LoginPage() {
     </section>
     <section className="auth-form-panel"><div className="auth-form-wrap">
       <div className="mobile-brand brand-lockup"><span className="brand-mark"><Milk size={22} /></span><span>Milkroute</span></div>
-      <div className="auth-form-kicker"><span /> MILKROUTE ACCOUNT</div><h2>{title}</h2><p className="muted">{mode === 'login' ? 'Choose the role portal for your account, then sign in.' : mode === 'register' ? 'Create a customer account. Delivery-executive accounts are created by an administrator.' : mode === 'reset-confirm' ? `Set a new password${resetEmail ? ` for ${resetEmail}` : ' for your account'}. The secure email link is single-use.` : 'Enter your account email. We will send a secure reset link if email recovery is configured.'}</p>
+      <div className="auth-form-kicker"><span /> MILKROUTE ACCOUNT</div><h2>{title}</h2><p className="muted">{mode === 'login' ? 'Choose the role portal for your account, then sign in.' : mode === 'register' ? portalRole === 'ADMIN' ? 'Create an administrator account using the private key from your deployment owner.' : 'Create a customer account. Delivery-executive accounts are created by an administrator.' : mode === 'reset-confirm' ? `Set a new password${resetEmail ? ` for ${resetEmail}` : ' for your account'}. The secure email link is single-use.` : 'Enter your account email. We will send a secure reset link if email recovery is configured.'}</p>
       {mode === 'login' && <>
         <fieldset className="portal-picker">
           <legend>Choose your account type</legend>
@@ -150,18 +153,29 @@ export default function LoginPage() {
         <section className={`auth-access-panel auth-access-${portalRole.toLowerCase()}`} aria-live="polite" aria-label="Account access instructions">
           <div className="auth-access-heading"><span><SelectedPortalIcon size={16} /></span><strong>{accessGuidance.title}</strong></div>
           <p>{accessGuidance.description}</p>
-          {accessGuidance.command && <code className="auth-access-command">{accessGuidance.command}</code>}
-          {accessGuidance.detail && <small>{accessGuidance.detail}</small>}
+          {portalRole === 'DELIVERY' && <small>{accessGuidance.detail}</small>}
         </section>
       </>}
-      {mode === 'register' && <div className="auth-role-note"><ShieldCheck size={17} /><span><strong>Customer signup only</strong><small>The deployment owner sets up admin access; dairy administrators create delivery accounts.</small></span></div>}
+      {mode === 'register' && <>
+        <fieldset className="portal-picker">
+          <legend>Account to create</legend>
+          <div className="portal-options">{SIGNUP_PORTALS.map(({ role, label, detail, icon: Icon }) => <button key={role} type="button" className={`portal-option ${portalRole === role ? 'portal-option-active' : ''}`} aria-pressed={portalRole === role} onClick={() => { if (portalRole === 'ADMIN' && role !== 'ADMIN') resetField('admin_registration_key'); setPortalRole(role); setError(''); setMessage(''); }}>
+            <Icon size={19} /><span><strong>{label}</strong><small>{detail}</small></span>
+          </button>)}</div>
+        </fieldset>
+        <section className={`auth-access-panel auth-access-${portalRole.toLowerCase()}`} aria-live="polite" aria-label="Registration instructions">
+          <div className="auth-access-heading"><span><SelectedPortalIcon size={16} /></span><strong>{accessGuidance.title}</strong></div>
+          <p>{accessGuidance.description}</p>
+        </section>
+      </>}
       <form onSubmit={handleSubmit(submit)} className="auth-form">
         {mode === 'register' && <>
           <FieldInput label="Full name" register={register('name', { required: 'Enter your name', maxLength: 100 })} error={errors.name?.message} autoComplete="name" />
           <FieldInput label="Phone number" register={register('phone', { required: 'Enter a phone number', maxLength: 15 })} error={errors.phone?.message} autoComplete="tel" />
-          <FieldInput label="Delivery address" register={register('address', { required: 'Enter your address', maxLength: 2000 })} error={errors.address?.message} autoComplete="street-address" />
-          <FieldInput label="Delivery area" register={register('area', { required: 'Enter your area', maxLength: 60 })} error={errors.area?.message} />
+          <FieldInput label={portalRole === 'ADMIN' ? 'Dairy office address' : 'Delivery address'} register={register('address', { required: 'Enter your address', maxLength: 2000 })} error={errors.address?.message} autoComplete="street-address" />
+          <FieldInput label={portalRole === 'ADMIN' ? 'Dairy service area' : 'Delivery area'} register={register('area', { required: 'Enter your area', maxLength: 60 })} error={errors.area?.message} />
         </>}
+        {mode === 'register' && portalRole === 'ADMIN' && <PasswordField label="Administrator registration key" register={register('admin_registration_key', { required: 'Enter the registration key' })} error={errors.admin_registration_key?.message} autoComplete="off" />}
         {(mode === 'login' || mode === 'register' || mode === 'reset-request') && <FieldInput label={mode === 'login' ? loginEmailLabel : 'Email address'} register={register('email', { required: 'Enter your email', pattern: { value: /^\S+@\S+\.\S+$/, message: 'Enter a valid email address' } })} error={errors.email?.message} type="email" autoComplete="email" />}
         {mode === 'reset-confirm' && <FieldInput label="Account email" register={register('email')} type="email" value={resetEmail} disabled autoComplete="email" />}
         {(mode === 'login' || mode === 'register' || mode === 'reset-confirm') && <PasswordField label={passwordLabel} register={register('password', { required: 'Enter a password', minLength: { value: 8, message: 'Use at least 8 characters' }, maxLength: 72 })} error={errors.password?.message} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />}
@@ -171,7 +185,8 @@ export default function LoginPage() {
       </form>
       <div className="auth-links">
         {mode === 'login' && portalRole === 'CUSTOMER' && <><span>New to Milkroute?</span><button onClick={() => { setPortalRole('CUSTOMER'); setMode('register'); setMessage(''); setError(''); }}>Create customer account</button></>}
-        {mode === 'login' && portalRole !== 'CUSTOMER' && <span className="auth-provision-note">Use the account created for you; this portal does not create staff accounts.</span>}
+        {mode === 'login' && portalRole === 'ADMIN' && <><span>Have an administrator registration key?</span><button onClick={() => { setMode('register'); setMessage(''); setError(''); }}>Create administrator account</button></>}
+        {mode === 'login' && portalRole === 'DELIVERY' && <span className="auth-provision-note">Use the delivery account created for you by your dairy administrator.</span>}
         {mode === 'login' && <button className="auth-reset-link" onClick={() => { setMode('reset-request'); setMessage(''); setError(''); }}>Forgot password?</button>}
         {mode === 'register' && <><span>Already have an account?</span><button onClick={() => { setMode('login'); setMessage(''); setError(''); }}>Sign in</button></>}
         {(mode === 'reset-request' || mode === 'reset-confirm') && <button onClick={() => { setMode('login'); setMessage(''); setError(''); }}>Back to sign in</button>}

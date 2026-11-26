@@ -78,7 +78,7 @@ Configure one Vercel production project with root directory `frontend`, build co
 
 ## User accounts
 
-Customers create their own accounts through registration. Admin and delivery accounts must be provisioned by an authorized administrator. Test registration and role access in a disposable staging environment before inviting real users. Do not seed synthetic accounts into production.
+Customers create their own accounts through registration. Administrator self-registration requires the private `ADMIN_REGISTRATION_KEY` configured in Render; keep it out of the frontend and share it only with approved administrators. Delivery accounts are created by an administrator. Test registration and role access in a disposable staging environment before inviting real users. Do not seed synthetic accounts into production.
 
 ## Backups and restore
 

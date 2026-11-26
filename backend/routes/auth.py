@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import ipaddress
 import re
 import secrets
@@ -40,6 +41,22 @@ def check_password(password, hashed):
 
 def _password_is_valid(value):
     return isinstance(value, str) and 8 <= len(value) <= 72 and len(value.encode('utf-8')) <= 72
+
+
+def _admin_registration_key():
+    value = current_app.config.get('ADMIN_REGISTRATION_KEY')
+    if not isinstance(value, str):
+        return None
+    normalized = value.strip()
+    lowered = normalized.lower()
+    if (len(normalized) < 32 or lowered in {'change-me', 'changeme', 'secret'}
+            or lowered.startswith('replace-with-') or 'placeholder' in lowered):
+        return None
+    for secret_name in ('JWT_SECRET_KEY', 'QR_SECRET'):
+        other_secret = current_app.config.get(secret_name)
+        if isinstance(other_secret, str) and normalized == other_secret.strip():
+            return None
+    return normalized
 
 
 def _serialize_user(user):
@@ -108,8 +125,20 @@ def register():
     if any(not isinstance(data.get(key), str) or not data[key].strip() for key in fields):
         return jsonify(error='All fields are required'), 400
     role = data.get('role', 'CUSTOMER')
-    if role != 'CUSTOMER':
-        return jsonify(error='Public registration creates customer accounts only'), 400
+    if not isinstance(role, str) or role not in {'CUSTOMER', 'ADMIN'}:
+        return jsonify(
+            error='Public registration is available for customers and key-authorized administrators only'
+        ), 400
+    if role == 'ADMIN':
+        registration_key = _admin_registration_key()
+        if registration_key is None:
+            return jsonify(
+                error='Administrator self-registration is not enabled. Contact the deployment owner.'
+            ), 503
+        submitted_key = data.get('admin_registration_key')
+        if not isinstance(submitted_key, str) or not hmac.compare_digest(
+                registration_key.encode('utf-8'), submitted_key.strip().encode('utf-8')):
+            return jsonify(error='Invalid administrator registration key'), 403
     email = data['email'].strip().lower()
     name, phone, address, area = (data[key].strip() for key in ('name', 'phone', 'address', 'area'))
     password = data['password']
@@ -118,19 +147,24 @@ def register():
         return jsonify(error='Invalid registration details'), 400
     if User.query.filter_by(email=email).first():
         return jsonify(error='Email already registered'), 409
-    user = User(name=name, email=email, password_hash=hash_password(password), role='CUSTOMER',
+    user = User(name=name, email=email, password_hash=hash_password(password), role=role,
                 phone=phone, address=address, area=area)
     try:
         db.session.add(user)
         db.session.flush()
-        db.session.add(CustomerAddress(user_id=user.user_id, label='Home', address=address,
-                                       area=area, phone=phone, is_default=True))
+        if role == 'CUSTOMER':
+            db.session.add(CustomerAddress(user_id=user.user_id, label='Home', address=address,
+                                           area=area, phone=phone, is_default=True))
         record_audit(user.user_id, 'auth.register', 'user', user.user_id)
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
         return jsonify(error='Email already registered'), 409
-    return jsonify(message='Registered', user_id=user.user_id, role='CUSTOMER',
+    message = (
+        'Administrator account created. Sign in to open the admin workspace.'
+        if role == 'ADMIN' else 'Registered'
+    )
+    return jsonify(message=message, user_id=user.user_id, role=role,
                    pending_approval=False), 201
 
 

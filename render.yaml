@@ -17,6 +17,8 @@ services:
         sync: false
       - key: QR_SECRET
         sync: false
+      - key: ADMIN_REGISTRATION_KEY
+        sync: false
       - key: FRONTEND_ORIGIN
         value: https://milk-dairy-management-xi.vercel.app
       - key: DB_POOL_SIZE

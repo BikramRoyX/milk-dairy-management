@@ -6,7 +6,7 @@ Base path: `/api`. JSON endpoints use `Content-Type: application/json`. Protecte
 
 | Method | Path | Access | Request / result |
 |---|---|---|---|
-| POST | `/auth/register` | Public, rate limited | `{name,email,password,phone,address,area,role}` where role is `CUSTOMER`, `ADMIN`, or `DELIVERY` (defaults to `CUSTOMER`). Customers receive a default address. Delivery accounts receive an executive profile but remain inactive until an administrator approves them. Admin signup requires the deployment-only `ADMIN_REGISTRATION_KEY` sent as `admin_registration_key`; it is disabled when no valid key is configured. |
+| POST | `/auth/register` | Public, rate limited | `{name,email,password,phone,address,area,role,admin_registration_key?}`; role defaults to `CUSTOMER`. Customers receive a default address. `ADMIN` registration requires a unique private `ADMIN_REGISTRATION_KEY` (at least 32 characters) sent as `admin_registration_key`; it returns `503` if the server key is missing/invalid and `403` for an incorrect key. `DELIVERY` registration is rejected; administrators create delivery accounts through `/auth/staff`. |
 | POST | `/auth/login` | Public, rate limited | `{email,password,portal?}`; optional `portal` is `ADMIN`, `CUSTOMER`, or `DELIVERY` and must match the account role. Returns access token and user only for matching credentials/portal. Omitting `portal` preserves API-client compatibility. |
 | POST | `/auth/logout` | Any signed-in role | Revokes current JWT; later use is rejected. |
 | POST | `/auth/password-reset/request` | Public | `{email}`; generic response prevents account enumeration. When SMTP is configured, sends a one-time link to the frontend; the link displays the account email and opens the new-password form. |
