@@ -73,19 +73,16 @@ def generate_bill(user, month, year):
         amount = (subscription.quantity * price).quantize(CENT, rounding=ROUND_HALF_UP)
         lines.append((subscription.product.name, delivery.scheduled_date, subscription.quantity,
                       subscription.product.unit, price, amount))
-    start_utc, end_utc = _business_month_utc_bounds(month, year)
-    orders = Order.query.filter(
-        Order.user_id == user.user_id, Order.status == 'FULFILLED',
-        Order.created_at >= start_utc, Order.created_at < end_utc,
-    ).order_by(Order.created_at, Order.order_id).all()
-    for order in orders:
-        created_at = order.created_at
-        if created_at.tzinfo is None:
-            created_at = created_at.replace(tzinfo=timezone.utc)
-        service_day = created_at.astimezone(BUSINESS_TZ).date()
-        for item in order.items:
-            lines.append((f'Order {order.order_id}: {item.product_name}', service_day,
-                          item.quantity, item.unit, item.unit_price, item.line_total))
+    order_lines = db.session.query(Order, OrderItem, Delivery).join(
+        OrderItem, OrderItem.order_id == Order.order_id
+    ).join(Delivery, Delivery.order_item_id == OrderItem.item_id).filter(
+        Order.user_id == user.user_id, Delivery.status == 'DELIVERED',
+        Delivery.scheduled_date >= delivery_month_start,
+        Delivery.scheduled_date < delivery_month_end,
+    ).order_by(Delivery.scheduled_date, Delivery.delivery_id).all()
+    for order, item, delivery in order_lines:
+        lines.append((f'Order {order.order_id}: {item.product_name}', delivery.scheduled_date,
+                      item.quantity, item.unit, item.unit_price, item.line_total))
     if not lines:
         return None
     subtotal = sum((line[-1] for line in lines), Decimal('0')).quantize(CENT, rounding=ROUND_HALF_UP)

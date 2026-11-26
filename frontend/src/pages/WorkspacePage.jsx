@@ -312,7 +312,7 @@ function EmployeesPage() {
       <FieldInput label="Home address" register={register('address', { required: 'Required' })} error={errors.address?.message} />
       <FieldInput label="Home area" register={register('area', { required: 'Required' })} error={errors.area?.message} />
       <FieldInput label="Assigned delivery area" register={register('assigned_area', { required: 'Required' })} error={errors.assigned_area?.message} />
-      <FieldInput label="Vehicle number" register={register('vehicle_number')} />
+      <FieldInput label="Vehicle number" register={register('vehicle_number', { maxLength: { value: 20, message: 'Use 20 characters or fewer' } })} error={errors.vehicle_number?.message} maxLength={20} />
       <div className="form-actions"><Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button><SubmitButton busy={busy}>Create executive</SubmitButton></div>
     </form></Modal>}{toast}
   </>;

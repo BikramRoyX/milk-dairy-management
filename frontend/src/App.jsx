@@ -86,11 +86,11 @@ function Shell() {
       <Icon size={18} strokeWidth={1.8} /><span>{label}</span>{key === 'complaints' && <span className="nav-dot" aria-hidden="true" />}
     </NavLink>
   ))}</nav>;
-  return <div className="app-frame">
+  return <div className="app-frame" data-role={user.role.toLowerCase()}>
     {mobileOpen && <button className="mobile-scrim" aria-label="Close navigation" onClick={closeMenu} />}
     <aside ref={sidebarRef} className={`sidebar ${mobileOpen ? 'sidebar-open' : ''}`}>
       <div className="sidebar-brand"><span className="brand-mark"><Milk size={21} /></span><span>Milkroute</span><button className="icon-button sidebar-close" aria-label="Close navigation" onClick={closeMenu}><X size={18} /></button></div>
-      <div className="workspace-label">WORKSPACE</div>{linkList}
+      <div className="workspace-label">{workspaceTitle(user.role)}</div>{linkList}
       <div className="sidebar-bottom"><div className="service-card"><div className="service-status"><span /> Role-secured workspace</div><div>{roleLabel(user.role)} access</div></div>
         <div className="user-card">
           <span className="avatar">{accountName.split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span>
@@ -116,6 +116,10 @@ function displayName(name, email) {
 
 function roleLabel(role) {
   return role === 'ADMIN' ? 'Dairy administrator' : role === 'DELIVERY' ? 'Delivery executive' : 'Customer';
+}
+
+function workspaceTitle(role) {
+  return role === 'ADMIN' ? 'DAIRY OPERATIONS' : role === 'DELIVERY' ? 'DELIVERY ROUTE' : 'CUSTOMER ACCOUNT';
 }
 
 export default function App() {

@@ -14,6 +14,10 @@ export function AuthProvider({ children }) {
   }, []);
   const login = useCallback(async (email, password, portal) => {
     const result = await api.post('/auth/login', { email, password, portal });
+    const role = result?.user?.role;
+    if (!['ADMIN', 'CUSTOMER', 'DELIVERY'].includes(role) || result.role !== role || role !== portal) {
+      throw new Error('The server could not verify this account role. Check that the correct portal is selected and that the deployed frontend and backend versions match.');
+    }
     sessionStorage.setItem('token', result.access_token);
     sessionStorage.setItem('user', JSON.stringify(result.user));
     setUser(result.user);

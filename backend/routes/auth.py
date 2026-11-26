@@ -1,5 +1,4 @@
 import hashlib
-import hmac
 import ipaddress
 import re
 import secrets
@@ -109,22 +108,8 @@ def register():
     if any(not isinstance(data.get(key), str) or not data[key].strip() for key in fields):
         return jsonify(error='All fields are required'), 400
     role = data.get('role', 'CUSTOMER')
-    if not isinstance(role, str) or role not in {'ADMIN', 'CUSTOMER', 'DELIVERY'}:
-        return jsonify(error='Choose a valid account role'), 400
-    vehicle_number = data.get('vehicle_number', '')
-    if role == 'DELIVERY' and (not isinstance(vehicle_number, str) or len(vehicle_number.strip()) > 20):
-        return jsonify(error='Invalid vehicle number'), 400
-    if role == 'ADMIN':
-        registration_key = current_app.config.get('ADMIN_REGISTRATION_KEY')
-        submitted_key = data.get('admin_registration_key')
-        placeholder_key = (not isinstance(registration_key, str)
-                           or len(registration_key) < 32
-                           or registration_key.lower().startswith(('replace-with-', 'set-a-', 'set_a_'))
-                           or 'placeholder' in registration_key.lower())
-        if placeholder_key:
-            return jsonify(error='Administrator self-registration is not enabled. Contact the deployment owner.'), 503
-        if not isinstance(submitted_key, str) or not hmac.compare_digest(registration_key, submitted_key):
-            return jsonify(error='The administrator registration key is invalid'), 403
+    if role != 'CUSTOMER':
+        return jsonify(error='Public registration creates customer accounts only'), 400
     email = data['email'].strip().lower()
     name, phone, address, area = (data[key].strip() for key in ('name', 'phone', 'address', 'area'))
     password = data['password']
@@ -133,27 +118,20 @@ def register():
         return jsonify(error='Invalid registration details'), 400
     if User.query.filter_by(email=email).first():
         return jsonify(error='Email already registered'), 409
-    user = User(name=name, email=email, password_hash=hash_password(password), role=role,
-                phone=phone, address=address, area=area, is_active=role != 'DELIVERY')
+    user = User(name=name, email=email, password_hash=hash_password(password), role='CUSTOMER',
+                phone=phone, address=address, area=area)
     try:
         db.session.add(user)
         db.session.flush()
-        if role == 'CUSTOMER':
-            db.session.add(CustomerAddress(user_id=user.user_id, label='Home', address=address,
-                                           area=area, phone=phone, is_default=True))
-        elif role == 'DELIVERY':
-            db.session.add(DeliveryExec(user_id=user.user_id, assigned_area=area,
-                                        vehicle_number=vehicle_number.strip() or None,
-                                        is_active=False))
+        db.session.add(CustomerAddress(user_id=user.user_id, label='Home', address=address,
+                                       area=area, phone=phone, is_default=True))
         record_audit(user.user_id, 'auth.register', 'user', user.user_id)
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
         return jsonify(error='Email already registered'), 409
-    message = ('Delivery account created. An administrator must activate it before you can sign in.'
-               if role == 'DELIVERY' else 'Registered')
-    return jsonify(message=message, user_id=user.user_id, role=role,
-                   pending_approval=role == 'DELIVERY'), 201
+    return jsonify(message='Registered', user_id=user.user_id, role='CUSTOMER',
+                   pending_approval=False), 201
 
 
 def _login_bucket(email):
@@ -292,6 +270,11 @@ def create_staff():
             or len(data['phone'].strip()) > 15 or len(data['area'].strip()) > 60
             or len(data['assigned_area'].strip()) > 60 or not _password_is_valid(data['password'])):
         return jsonify(error='Invalid staff details'), 400
+    vehicle_number = data.get('vehicle_number')
+    if vehicle_number is not None and (
+            not isinstance(vehicle_number, str) or len(vehicle_number.strip()) > 20):
+        return jsonify(error='Invalid vehicle number'), 400
+    vehicle_number = vehicle_number.strip() or None if vehicle_number is not None else None
     if User.query.filter_by(email=email).first():
         return jsonify(error='Email already registered'), 409
     user = User(name=data['name'].strip(), email=email,
@@ -301,7 +284,7 @@ def create_staff():
     db.session.add(user)
     db.session.flush()
     executive = DeliveryExec(user_id=user.user_id, assigned_area=data['assigned_area'].strip(),
-                             vehicle_number=data.get('vehicle_number'))
+                             vehicle_number=vehicle_number)
     db.session.add(executive)
     record_audit(int(get_jwt_identity()), 'staff.create', 'user', user.user_id)
     db.session.commit()

@@ -18,7 +18,7 @@ For a new database, create the initial administrator from the backend environmen
 
 ### Role-specific sign-in and workspaces
 
-The sign-in page offers three portals: **Customer**, **Dairy administrator** (the synopsis's Administrator role), and **Delivery executive**. Use `/login?portal=customer`, `/login?portal=admin`, or `/login?portal=delivery` to open a portal directly. The API checks that the selected portal matches the account's stored role before issuing a JWT. Customer self-registration creates only a CUSTOMER account; an administrator creates delivery-executive accounts. There is no public administrator signup. After sign-in, each role receives its own route set and navigation. These are distinct role-specific experiences using one authentication service, consistent with the synopsis's “Login page (All)” design.
+The sign-in page offers three portals: **Customer**, **Dairy administrator** (the synopsis's Administrator role), and **Delivery executive**. Use `/login?portal=customer`, `/login?portal=admin`, or `/login?portal=delivery` to open a portal directly. The API checks that the selected portal matches the account's stored role before issuing a JWT, and successful sign-in opens that role's home page: `/customer/home`, `/admin/overview`, or `/delivery/today`. Protected routes send a signed-in user attempting another role's URL back to their own workspace. Customer self-registration creates only a CUSTOMER account; an administrator creates delivery-executive accounts. There is no public administrator signup. Each role receives its own route set, navigation, and workspace styling, consistent with the synopsis's “Login page (All)” design.
 
 ## Hosting architecture
 

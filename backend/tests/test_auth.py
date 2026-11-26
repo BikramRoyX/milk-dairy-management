@@ -6,14 +6,30 @@ from routes.auth import hash_password
 def test_TC001_registration_valid(client):
     r=client.post('/api/auth/register',json={'name':'New','email':'new@test.com','password':'Password1','phone':'1','address':'Road','area':'North'});assert r.status_code==201
 
-def test_public_admin_registration_requires_deployment_key(client, app):
+def test_public_registration_rejects_admin_role(client, app):
     response = client.post('/api/auth/register', json={
         'name': 'New customer', 'email': 'customer-role@test.com', 'password': 'Password123',
         'phone': '111', 'address': 'Road', 'area': 'North', 'role': 'ADMIN',
     })
-    assert response.status_code == 503
+    assert response.status_code == 400
     with app.app_context():
         assert User.query.filter_by(email='customer-role@test.com').first() is None
+
+
+def test_staff_creation_validates_vehicle_number(client, app):
+    payload = {
+        'name': 'Route Executive', 'email': 'vehicle-check@test.com',
+        'password': 'Delivery@1234', 'phone': '999', 'address': 'Depot',
+        'area': 'North', 'assigned_area': 'North',
+    }
+    headers = login(client)
+    for vehicle_number in (123, 'V' * 21):
+        response = client.post('/api/auth/staff', json={
+            **payload, 'vehicle_number': vehicle_number,
+        }, headers=headers)
+        assert response.status_code == 400
+    with app.app_context():
+        assert User.query.filter_by(email=payload['email']).first() is None
 
 def test_TC002_login_wrong_password(client):
     r=client.post('/api/auth/login',json={'email':'asha@test.com','password':'wrong'});assert r.status_code==401 and r.json['error']=='Invalid credentials'
