@@ -280,6 +280,20 @@ tbody tr:hover { background: #fbfcfa; }
 .portal-destination strong { overflow: hidden; color: #355a40; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10px; text-overflow: ellipsis; }
 .portal-destination > svg { flex: 0 0 auto; color: #4c855c; }
 .auth-portal-hint { margin: 0 0 16px; color: #7b887e; font-size: 10px; line-height: 1.55; }
+.auth-access-panel { margin: 0 0 17px; border: 1px solid #e4ece4; border-radius: 11px; padding: 11px 12px; background: #f8fbf8; }
+.auth-access-heading { display: flex; align-items: center; gap: 8px; color: #355a40; }
+.auth-access-heading > span { display: grid; width: 28px; height: 28px; flex: 0 0 28px; place-items: center; border-radius: 8px; background: #e7f0e7; color: #4c8058; }
+.auth-access-heading strong { font-size: 10px; }
+.auth-access-panel p { margin: 8px 0 0; color: #586a5d; font-size: 10px; line-height: 1.55; }
+.auth-access-panel > small { display: block; margin-top: 7px; color: #748177; font-size: 10px; line-height: 1.55; }
+.auth-access-command { display: block; overflow-wrap: anywhere; margin-top: 8px; border: 1px solid #dfe9df; border-radius: 7px; padding: 8px 9px; background: #fff; color: #244b34; font-size: 11px; }
+.auth-access-admin { border-color: #e3e9d8; background: #f8f9f2; }
+.auth-access-admin .auth-access-heading { color: #5e542b; }
+.auth-access-admin .auth-access-heading > span { background: #f0ecd8; color: #79642c; }
+.auth-access-admin .auth-access-command { border-color: #e9e3cb; color: #51451f; }
+.auth-access-delivery { border-color: #e9e5d7; background: #fbfaf5; }
+.auth-access-delivery .auth-access-heading { color: #5b512e; }
+.auth-access-delivery .auth-access-heading > span { background: #f1ecd9; color: #79642c; }
 .auth-role-note { display: flex; align-items: flex-start; gap: 9px; border-left: 3px solid #789b7b; border-radius: 0 8px 8px 0; padding: 10px 11px; background: #f3f7f2; }
 .auth-role-note > svg { flex: 0 0 auto; margin-top: 1px; color: #4e8059; }
 .auth-role-note > span { display: grid; gap: 4px; }
