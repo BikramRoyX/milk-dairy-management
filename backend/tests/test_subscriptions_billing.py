@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from decimal import Decimal
 from conftest import login
 from extensions import db
-from models import User,Product,Bill,Order,OrderItem,Notification
+from models import User,Product,Bill,Order,OrderItem,Notification,Delivery
 
 def test_UT03_daily_subscription_due():
     from services.delivery import is_due
@@ -39,10 +39,13 @@ def test_bill_uses_fulfilled_records_and_is_retry_safe(app):
         db.session.add(product);db.session.flush()
         order=Order(user_id=customer.user_id,idempotency_key='timezone-bill-order',status='FULFILLED',
                     subtotal=Decimal('60'),tax_amount=Decimal('0'),discount_amount=Decimal('0'),total_amount=Decimal('60'),
-                    created_at=datetime(2026,1,31,20,0))
+                    created_at=datetime(2026,1,31,10,0))
         db.session.add(order);db.session.flush()
-        db.session.add(OrderItem(order_id=order.order_id,product_id=product.product_id,product_name=product.name,
-                                 unit=product.unit,quantity=Decimal('2'),unit_price=Decimal('30'),line_total=Decimal('60')))
+        order_item=OrderItem(order_id=order.order_id,product_id=product.product_id,product_name=product.name,
+                             unit=product.unit,quantity=Decimal('2'),unit_price=Decimal('30'),line_total=Decimal('60'))
+        db.session.add(order_item);db.session.flush()
+        db.session.add(Delivery(order_item_id=order_item.item_id,scheduled_date=date(2026,2,1),
+                                status='DELIVERED',confirmed_at=datetime(2026,2,1,7,0)))
         db.session.commit()
         bill=generate_bill(customer,2,2026)
         assert bill is not None and bill.total_amount==Decimal('60')
