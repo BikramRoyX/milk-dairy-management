@@ -159,7 +159,7 @@ export default function LoginPage() {
       {mode === 'register' && <>
         <fieldset className="portal-picker">
           <legend>Account to create</legend>
-          <div className="portal-options">{SIGNUP_PORTALS.map(({ role, label, detail, icon: Icon }) => <button key={role} type="button" className={`portal-option ${portalRole === role ? 'portal-option-active' : ''}`} aria-pressed={portalRole === role} onClick={() => { if (portalRole === 'ADMIN' && role !== 'ADMIN') resetField('admin_registration_key'); setPortalRole(role); setError(''); setMessage(''); }}>
+          <div className="portal-options">{SIGNUP_PORTALS.map(({ role, label, detail, icon: Icon }) => <button key={role} type="button" className={`portal-option ${portalRole === role ? 'portal-option-active' : ''}`} aria-pressed={portalRole === role} onClick={() => { if (portalRole === 'ADMIN' && role !== 'ADMIN') { resetField('admin_registration_key'); resetField('business_name'); } setPortalRole(role); setError(''); setMessage(''); }}>
             <Icon size={19} /><span><strong>{label}</strong><small>{detail}</small></span>
           </button>)}</div>
         </fieldset>
@@ -170,6 +170,7 @@ export default function LoginPage() {
       </>}
       <form onSubmit={handleSubmit(submit)} className="auth-form">
         {mode === 'register' && <>
+          {portalRole === 'ADMIN' && <FieldInput label="Business name" register={register('business_name', { required: 'Enter your business name', maxLength: 120 })} error={errors.business_name?.message} autoComplete="organization" />}
           <FieldInput label="Full name" register={register('name', { required: 'Enter your name', maxLength: 100 })} error={errors.name?.message} autoComplete="name" />
           <FieldInput label="Phone number" register={register('phone', { required: 'Enter a phone number', maxLength: 15 })} error={errors.phone?.message} autoComplete="tel" />
           <FieldInput label={portalRole === 'ADMIN' ? 'Dairy office address' : 'Delivery address'} register={register('address', { required: 'Enter your address', maxLength: 2000 })} error={errors.address?.message} autoComplete="street-address" />

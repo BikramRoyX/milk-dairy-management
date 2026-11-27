@@ -91,7 +91,8 @@ def test_admin_registration_requires_key_and_creates_login_account(client, app):
     payload = {
         'name': 'New Admin', 'email': 'new-admin@example.test',
         'password': 'valid-demo-password', 'phone': '333',
-        'address': 'Dairy Office', 'area': 'North', 'role': 'ADMIN',
+        'address': 'Dairy Office', 'area': 'North', 'business_name': 'Northside Dairy',
+        'role': 'ADMIN',
     }
     assert client.post('/api/auth/register', json=payload).status_code == 503
     app.config['ADMIN_REGISTRATION_KEY'] = 'replace-with-a-unique-secret-key-of-at-least-32-characters'
@@ -113,10 +114,29 @@ def test_admin_registration_requires_key_and_creates_login_account(client, app):
     })
     assert signed_in.status_code == 200
     assert signed_in.json['user']['role'] == 'ADMIN'
+    assert signed_in.json['user']['business_name'] == 'Northside Dairy'
+    assert signed_in.json['user']['area'] == 'North'
     with app.app_context():
         account = User.query.filter_by(email=payload['email']).one()
         assert account.role == 'ADMIN'
+        assert account.business_name == 'Northside Dairy'
         assert CustomerAddress.query.filter_by(user_id=account.user_id).count() == 0
+
+
+def test_admin_registration_requires_business_name(client, app):
+    app.config['ADMIN_REGISTRATION_KEY'] = 'a' * 40
+    payload = {
+        'name': 'New Admin', 'email': 'new-admin@example.test',
+        'password': 'valid-demo-password', 'phone': '333',
+        'address': 'Dairy Office', 'area': 'North', 'role': 'ADMIN',
+        'admin_registration_key': 'a' * 40,
+    }
+    assert client.post('/api/auth/register', json=payload).status_code == 400
+    assert client.post('/api/auth/register', json={
+        **payload, 'business_name': 'B' * 121,
+    }).status_code == 400
+    with app.app_context():
+        assert User.query.filter_by(email=payload['email']).first() is None
 
 
 def test_public_registration_is_rate_limited(client, app):

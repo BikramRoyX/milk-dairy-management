@@ -62,7 +62,7 @@ def _admin_registration_key():
 def _serialize_user(user):
     return {'user_id': user.user_id, 'name': user.name, 'email': user.email,
             'role': user.role, 'phone': user.phone, 'area': user.area,
-            'is_active': user.is_active}
+            'business_name': user.business_name, 'is_active': user.is_active}
 
 
 def _issue_token(user):
@@ -130,6 +130,10 @@ def register():
             error='Public registration is available for customers and key-authorized administrators only'
         ), 400
     if role == 'ADMIN':
+        business_name = data.get('business_name')
+        if (not isinstance(business_name, str) or not business_name.strip()
+                or len(business_name.strip()) > 120):
+            return jsonify(error='Enter a valid business name'), 400
         registration_key = _admin_registration_key()
         if registration_key is None:
             return jsonify(
@@ -148,7 +152,8 @@ def register():
     if User.query.filter_by(email=email).first():
         return jsonify(error='Email already registered'), 409
     user = User(name=name, email=email, password_hash=hash_password(password), role=role,
-                phone=phone, address=address, area=area)
+                phone=phone, address=address, area=area,
+                business_name=(data['business_name'].strip() if role == 'ADMIN' else None))
     try:
         db.session.add(user)
         db.session.flush()

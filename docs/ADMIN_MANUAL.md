@@ -4,7 +4,7 @@
 
 ## Administrator access
 
-Sign in with an administrator account issued through the approved account provisioning process. Never use demo seed credentials in staging or production. Sign out when finished. Do not share administrator sessions.
+Sign in with an administrator account. When the deployment owner enables self-registration, approved administrators can create an account from the Dairy administrator portal using the private `ADMIN_REGISTRATION_KEY`; enter the dairy business name and service area during signup. Otherwise, the deployment owner may provision the initial account. Never use demo seed credentials in staging or production. Sign out when finished. Do not share administrator sessions.
 
 ## Daily operations
 
@@ -37,4 +37,4 @@ For a failed deployment, stop further rollout, check readiness/provider logs, an
 
 ## Important release limitation
 
-The final release report is **NO-GO**: staging, migrations, restore drills and end-to-end workflows have not been verified. This manual is operational guidance, not evidence that production has been deployed or approved.
+Release readiness is **unverified**: staging, migrations, restore drills and end-to-end workflows have not been verified. See [TEST_REPORT.md](TEST_REPORT.md) and [KNOWN_ISSUES.md](KNOWN_ISSUES.md) for available evidence. This manual is operational guidance, not proof that production has been deployed or approved.

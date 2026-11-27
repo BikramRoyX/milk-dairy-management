@@ -137,9 +137,12 @@ export default function WorkspacePage({ role, page }) {
 }
 
 function AdminOverview() {
+  const { user } = useAuth();
   const { data, loading, error, refresh } = useEndpoint('/analytics/summary');
+  const businessDetails = [user?.business_name, user?.area && `Service area: ${user.area}`]
+    .filter(Boolean).join(' · ');
   return <>
-    <PageTitle eyebrow="DAIRY OPERATIONS" title="Overview" description="A live view of billing, deliveries and customer activity." action={<Button variant="outline" onClick={refresh}><RefreshCw size={16} />Refresh</Button>} />
+    <PageTitle eyebrow="DAIRY OPERATIONS" title="Overview" description={`${businessDetails ? `${businessDetails}. ` : ''}A live view of billing, deliveries and customer activity.`} action={<Button variant="outline" onClick={refresh}><RefreshCw size={16} />Refresh</Button>} />
     {loading ? <Spinner /> : error ? <ErrorState message={error} onRetry={refresh} /> : <>
       <div className="stats-grid">
         <StatCard label="Billed to date" value={money(data?.revenue_billed)} detail="Invoiced revenue" icon={Banknote} />

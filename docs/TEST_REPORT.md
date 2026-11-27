@@ -39,3 +39,7 @@
 - Password reset now sends a one-time frontend link with the token in the URL fragment; the UI does not ask the user to paste a token. Email sending still requires SMTP settings, which were not verified on Render. The reset-link path and SMTP-failure response have backend tests.
 - Sidebar scrollbar chrome is hidden while the navigation remains scrollable on short screens.
 - Latest checks on the updated source: 92 backend tests passed, 4 MySQL tests skipped; Vite production build passed; migration graph validation passed; `pip check` and Python compilation passed. No production database write or deployment was performed.
+
+## Follow-up — administrator business profile
+
+The administrator registration flow now collects a business name and service area, stores the business name on `users`, returns it at login, and displays both details on Admin Overview. Migration `20261127_0004` adds the nullable column for existing databases. Focused API tests cover persistence, role login, and invalid business-name input; these additions have not been run in this environment. Apply the migration only after the updated backend code is deployed and the target database is confirmed.

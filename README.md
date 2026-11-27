@@ -14,7 +14,7 @@ The owner supplied [https://milk-dairy-management-xi.vercel.app/](https://milk-d
 
 There are no shared demo accounts or prefilled demo credentials on the login page. Customers can create their own accounts through registration. Administrators can self-register when the deployment owner has configured and privately shared the administrator registration key. Delivery accounts are created by an administrator.
 
-To enable administrator self-registration, configure `ADMIN_REGISTRATION_KEY` as a unique random secret of at least 32 characters in Render's private backend environment settings, then redeploy. Give the key only to approved administrators through a secure channel; never put it in Vercel variables, frontend code, chat, or Git. On the login page, choose **Dairy administrator → Create administrator account**, enter the key, and then sign in using the created account. If the key is not configured, administrator registration remains disabled. As an alternative bootstrap path, run `flask --app app:app create-admin` from `backend/` after migrations; it refuses to run once an administrator already exists and reads the password without echoing it. After an administrator signs in, create delivery-executive accounts from **Admin → Employees**. Public registration cannot create delivery accounts.
+To enable administrator self-registration, configure `ADMIN_REGISTRATION_KEY` as a unique random secret of at least 32 characters in Render's private backend environment settings, then redeploy. Give the key only to approved administrators through a secure channel; never put it in Vercel variables, frontend code, chat, or Git. On the login page, choose **Dairy administrator → Create administrator account**, enter the business name, service area, key, and account details, then sign in using the created account. Admin login opens **Admin → Overview** and shows the registered business name and service area. If the key is not configured, administrator registration remains disabled. As an alternative bootstrap path, run `flask --app app:app create-admin` from `backend/` after migrations; it refuses to run once an administrator already exists and reads the password without echoing it. After an administrator signs in, create delivery-executive accounts from **Admin → Employees**. Public registration cannot create delivery accounts.
 
 ### Role-specific sign-in and workspaces
 
@@ -52,7 +52,7 @@ Requirements: Python 3.11, Node.js 24, npm, and access to a disposable local MyS
    python -m venv .venv
    .\.venv\Scripts\Activate.ps1
    python -m pip install -r requirements.txt
-   Copy-Item .env.development.example .env
+   Copy-Item .env.example .env
    ~~~
 2. Put local development settings and unique random JWT/QR secrets in backend/.env. Set a separate `ADMIN_REGISTRATION_KEY` there if you want to test administrator signup locally. Never commit that file. Use a disposable database.
 3. Apply schema migrations and start the API:
@@ -85,4 +85,4 @@ Admin can create a delivery schedule in the delivery-management screen and gener
 
 ## Environment variables
 
-Use the .env.example templates as examples only. Render stores private API variables: APP_ENV, DATABASE_URL, JWT_SECRET_KEY, QR_SECRET, optional ADMIN_REGISTRATION_KEY, FRONTEND_ORIGIN, MySQL TLS/pool settings, optional Redis/Celery settings, and optional SMTP settings. Vercel needs only the public VITE_API_URL. Never store database passwords, JWT/QR/admin-registration secrets, Redis credentials, SMTP passwords, or personal data in GitHub or frontend variables.
+Use `backend/.env.example` for local backend settings. The backend test, staging, and production example files are separate environment-specific references; `frontend/.env.example` contains only the public API URL. Render stores private API variables: APP_ENV, DATABASE_URL, JWT_SECRET_KEY, QR_SECRET, optional ADMIN_REGISTRATION_KEY, FRONTEND_ORIGIN, MySQL TLS/pool settings, optional Redis/Celery settings, and optional SMTP settings. Vercel needs only the public VITE_API_URL. Never copy downloaded hosted secrets into source files, or store database passwords, JWT/QR/admin-registration secrets, Redis credentials, SMTP passwords, or personal data in GitHub or frontend variables.

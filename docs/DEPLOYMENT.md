@@ -58,7 +58,7 @@ The backend readiness endpoint checks MySQL connectivity, expected application t
 
 ## Migrations
 
-The initial revision `20261118_0001` is a **fresh, empty-database baseline**. It refuses to run if application tables already exist; it intentionally cannot downgrade because dropping the baseline could destroy data. Existing PostgreSQL databases or MySQL datasets are not converted by this revision. Revision `20261120_0002` adds nullable product description and image URL columns and is an additive upgrade for existing MySQL/TiDB installations.
+The initial revision `20261118_0001` is a **fresh, empty-database baseline**. It refuses to run if application tables already exist; it intentionally cannot downgrade because dropping the baseline could destroy data. Existing PostgreSQL databases or MySQL datasets are not converted by this revision. Revisions `20261120_0002` and `20261121_0003` add product/order-delivery fields. Revision `20261127_0004` adds the nullable `users.business_name` field used by admin signup; run the normal `flask --app app db upgrade` step to apply it before using the updated API.
 
 First validate migrations in a disposable staging database. For a new production database, only after confirming it contains no application tables and that Render's `DATABASE_URL` points to that database, open the service's **Shell** and run from its `backend/` root:
 

@@ -9,7 +9,8 @@ def test_TC001_registration_valid(client):
 def test_public_admin_registration_is_disabled_without_key(client, app):
     response = client.post('/api/auth/register', json={
         'name': 'New customer', 'email': 'customer-role@test.com', 'password': 'Password123',
-        'phone': '111', 'address': 'Road', 'area': 'North', 'role': 'ADMIN',
+        'phone': '111', 'address': 'Road', 'area': 'North',
+        'business_name': 'Northside Dairy', 'role': 'ADMIN',
     })
     assert response.status_code == 503
     with app.app_context():

@@ -25,7 +25,7 @@ GET /api/health/live is a liveness check. GET /api/health/ready executes SELECT 
 
 Roles are ADMIN, CUSTOMER, and DELIVERY. The API enforces roles and customer record ownership on the server. JWTs expire after eight hours and are checked against revocation and auth-version state. The browser stores access tokens in sessionStorage. This has not received a browser security test; see SECURITY_REVIEW.md.
 
-The public login page has no shared demo credentials. Customers register their own accounts; administrator and delivery accounts are provisioned by an authorized administrator.
+The public login page has no shared demo credentials. Customers register their own accounts. Approved administrators can self-register with the private `ADMIN_REGISTRATION_KEY` when configured; the signup stores a business name and service area. Delivery accounts are created by an administrator.
 
 ## Business workflows
 
@@ -41,7 +41,7 @@ Detailed routes, roles, validation, and request shapes are documented in backend
 
 Flask-Migrate and Alembic are enabled. Revision `20261118_0001` is the fresh MySQL baseline; it refuses to proceed when application tables already exist. Its downgrade intentionally refuses to drop tables/data. It does not convert or import PostgreSQL data. Migrate existing records only through a separately planned and rehearsed export/import. Validate revisions and schema only against disposable local MySQL 8 databases or GitHub Actions' ephemeral service.
 
-The migration baseline currently creates tables from the checked-in model metadata. After it has been applied, future model changes must add a reviewed Alembic revision and validate it before deployment.
+The migration baseline currently creates tables from the checked-in model metadata. Revision `20261127_0004` adds the nullable `users.business_name` field used by administrator registration and the overview page. After the baseline has been applied, future model changes must add a reviewed Alembic revision and validate it before deployment.
 
 ## Deployment
 
