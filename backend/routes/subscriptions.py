@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
 from flask import Blueprint, jsonify, request
@@ -7,10 +7,10 @@ from sqlalchemy import select
 
 from extensions import db
 from models import Delivery, Product, Subscription, SubscriptionSkip, User
-from services.delivery import business_today,is_due
+from services.delivery import business_today, is_due
 from services.audit import record_audit
 from services.notifications import notify_user
-from . import role_required
+from . import page_args, paginate_query, role_required
 
 bp = Blueprint('subscriptions', __name__, url_prefix='/api/subscriptions')
 PLANS = ('DAILY', 'WEEKLY', 'MONTHLY')
@@ -27,15 +27,6 @@ def serialize(subscription):
             'plan_type': subscription.plan_type, 'status': subscription.status,
             'start_date': subscription.start_date.isoformat(),
             'end_date': subscription.end_date.isoformat() if subscription.end_date else None}
-
-
-def _pagination():
-    try:
-        page = max(1, int(request.args.get('page', 1)))
-        per_page = min(100, max(1, int(request.args.get('per_page', 25))))
-    except (TypeError, ValueError):
-        return None
-    return page, per_page
 
 
 def _filters(query):
@@ -96,33 +87,37 @@ def create():
 @bp.get('/mine')
 @role_required('CUSTOMER')
 def mine():
-    pagination = _pagination()
+    pagination = page_args()
     if pagination is None:
         return jsonify(error='Invalid pagination values'), 400
     page, per_page = pagination
     query = _filters(Subscription.query.filter_by(user_id=int(get_jwt_identity())))
     if query is None:
         return jsonify(error='Invalid subscription status filter'), 400
-    result = query.order_by(Subscription.sub_id.desc()).paginate(page=page, per_page=per_page, error_out=False)
+    items, total, pages = paginate_query(
+        query.order_by(Subscription.sub_id.desc()), Subscription.sub_id, page, per_page,
+    )
     counts = dict(db.session.query(Subscription.status, db.func.count(Subscription.sub_id)).filter_by(
         user_id=int(get_jwt_identity())).group_by(Subscription.status).all())
-    return jsonify(items=[serialize(row) for row in result.items], page=page, per_page=per_page,
-                   total=result.total, pages=result.pages, status_counts=counts)
+    return jsonify(items=[serialize(row) for row in items], page=page, per_page=per_page,
+                   total=total, pages=pages, status_counts=counts)
 
 
 @bp.get('/all')
 @role_required('ADMIN')
 def all_subscriptions():
-    pagination = _pagination()
+    pagination = page_args()
     if pagination is None:
         return jsonify(error='Invalid pagination values'), 400
     page, per_page = pagination
     query = _filters(Subscription.query)
     if query is None:
         return jsonify(error='Invalid subscription status filter'), 400
-    result = query.order_by(Subscription.sub_id.desc()).paginate(page=page, per_page=per_page, error_out=False)
-    return jsonify(items=[serialize(row) for row in result.items], page=page, per_page=per_page,
-                   total=result.total, pages=result.pages)
+    items, total, pages = paginate_query(
+        query.order_by(Subscription.sub_id.desc()), Subscription.sub_id, page, per_page,
+    )
+    return jsonify(items=[serialize(row) for row in items], page=page, per_page=per_page,
+                   total=total, pages=pages)
 
 
 @bp.patch('/<int:sub_id>/<action>')
@@ -223,31 +218,95 @@ def skip(sub_id):
     user_id = int(get_jwt_identity())
     if subscription.user_id != user_id:
         return jsonify(error='Forbidden'), 403
-    data = request.get_json(silent=True) or {}
-    try:
-        skip_date = date.fromisoformat(data.get('date', ''))
-    except (TypeError, ValueError):
-        return jsonify(error='A valid ISO delivery date is required'), 400
-    if skip_date < business_today() or not (subscription.start_date <= skip_date <= (subscription.end_date or date.max)):
-        return jsonify(error='Skip date is outside the active subscription period'), 400
     if subscription.status != 'ACTIVE':
         return jsonify(error='Only active subscriptions can be skipped'), 409
-    existing_skip = db.session.scalar(select(SubscriptionSkip.skip_id).where(
-        SubscriptionSkip.sub_id == sub_id, SubscriptionSkip.skip_date == skip_date))
-    if not existing_skip:
-        db.session.add(SubscriptionSkip(sub_id=sub_id, skip_date=skip_date,
-                                        reason=str(data.get('reason', '')).strip()[:240] or None))
-    delivery = db.session.scalar(select(Delivery).where(
-        Delivery.sub_id == sub_id, Delivery.scheduled_date == skip_date).with_for_update())
-    if delivery:
-        if delivery.status != 'PENDING':
-            return jsonify(error='This delivery can no longer be skipped'), 409
-        delivery.status = 'SKIPPED'
-        delivery.qr_hash = None
-    if not existing_skip:
+    data = request.get_json(silent=True) or {}
+    period_end = subscription.end_date or date.max
+    reason = str(data.get('reason', '')).strip()[:240] or None
+
+    # Accept either a single `date` or a vacation `from_date`/`to_date` range.
+    raw_from = data.get('from_date')
+    raw_to = data.get('to_date')
+    if raw_from is not None or raw_to is not None:
+        try:
+            start = date.fromisoformat(raw_from or '')
+            end = date.fromisoformat(raw_to or raw_from or '')
+        except (TypeError, ValueError):
+            return jsonify(error='Provide valid from_date and to_date (YYYY-MM-DD)'), 400
+        if end < start:
+            return jsonify(error='to_date must be on or after from_date'), 400
+        if (end - start).days > 366:
+            return jsonify(error='A vacation range cannot exceed one year'), 400
+    else:
+        try:
+            start = end = date.fromisoformat(data.get('date', ''))
+        except (TypeError, ValueError):
+            return jsonify(error='A valid ISO delivery date or from_date/to_date range is required'), 400
+
+    today = business_today()
+    if start < today or not (subscription.start_date <= start <= period_end):
+        return jsonify(error='Skip dates are outside the active subscription period'), 400
+    if end > period_end:
+        end = period_end
+
+    created = 0
+    day = start
+    while day <= end:
+        existing = db.session.scalar(select(SubscriptionSkip.skip_id).where(
+            SubscriptionSkip.sub_id == sub_id, SubscriptionSkip.skip_date == day))
+        if not existing:
+            db.session.add(SubscriptionSkip(sub_id=sub_id, skip_date=day, reason=reason))
+            created += 1
+            delivery = db.session.scalar(select(Delivery).where(
+                Delivery.sub_id == sub_id, Delivery.scheduled_date == day).with_for_update())
+            if delivery and delivery.status == 'PENDING':
+                delivery.status = 'SKIPPED'
+                delivery.qr_hash = None
+        day += timedelta(days=1)
+
+    if created:
         record_audit(user_id, 'subscription.skip', 'subscription', sub_id,
-                     {'date': skip_date.isoformat()})
+                     {'from': start.isoformat(), 'to': end.isoformat(), 'days': created})
         notify_user(subscription.user, 'Delivery skipped',
-                    f'{subscription.product.name} delivery on {skip_date.isoformat()} was skipped.')
+                    f'{subscription.product.name} deliveries from {start.isoformat()} to {end.isoformat()} were skipped.')
     db.session.commit()
-    return jsonify(message='Delivery skipped', sub_id=sub_id, date=skip_date.isoformat()), 200 if existing_skip else 201
+    return jsonify(message='Deliveries skipped', sub_id=sub_id, from_date=start.isoformat(),
+                   to_date=end.isoformat(), days=created), 201 if created else 200
+
+
+@bp.get('/<int:sub_id>/skips')
+@role_required('CUSTOMER')
+def list_skips(sub_id):
+    subscription = db.session.get(Subscription, sub_id)
+    if not subscription:
+        return jsonify(error='Subscription not found'), 404
+    if subscription.user_id != int(get_jwt_identity()):
+        return jsonify(error='Forbidden'), 403
+    rows = db.session.scalars(select(SubscriptionSkip).where(
+        SubscriptionSkip.sub_id == sub_id).order_by(SubscriptionSkip.skip_date)).all()
+    return jsonify([{'skip_id': row.skip_id, 'skip_date': row.skip_date.isoformat(),
+                     'reason': row.reason} for row in rows])
+
+
+@bp.delete('/<int:sub_id>/skip/<int:skip_id>')
+@role_required('CUSTOMER')
+def delete_skip(sub_id, skip_id):
+    subscription = db.session.get(Subscription, sub_id)
+    if not subscription:
+        return jsonify(error='Subscription not found'), 404
+    if subscription.user_id != int(get_jwt_identity()):
+        return jsonify(error='Forbidden'), 403
+    row = db.session.get(SubscriptionSkip, skip_id)
+    if not row or row.sub_id != sub_id:
+        return jsonify(error='Skip not found'), 404
+    # Restore a still-pending delivery that this skip had marked SKIPPED.
+    delivery = db.session.scalar(select(Delivery).where(
+        Delivery.sub_id == sub_id, Delivery.scheduled_date == row.skip_date).with_for_update())
+    if delivery and delivery.status == 'SKIPPED' and not delivery.qr_hash:
+        delivery.status = 'PENDING'
+        delivery.exception_reason = None
+    record_audit(int(get_jwt_identity()), 'subscription.skip_delete', 'subscription', sub_id,
+                 {'skip_id': skip_id, 'date': row.skip_date.isoformat()})
+    db.session.delete(row)
+    db.session.commit()
+    return jsonify(message='Skip removed')

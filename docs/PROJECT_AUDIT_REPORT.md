@@ -27,7 +27,7 @@ The most actionable verified gaps are the lack of a multi-product cart, checkout
 | API | Flask application factory in `backend/app.py`; API blueprints in `backend/routes/`; shared business logic in `backend/services/`. |
 | Data | SQLAlchemy models in `backend/models.py`; Alembic/Flask-Migrate scripts under `backend/migrations/`; MySQL protocol driver is PyMySQL. SQLite is used for fast tests; CI config describes disposable MySQL integration validation. |
 | Authentication | bcrypt password hashes, JWT access tokens, revocation/auth-version checks, public endpoint rate limits, role decorators, portal-role match, customer ownership checks. Frontend stores access tokens in `sessionStorage`. |
-| Hosting configuration | Render service templates in `render.yaml` and `render.demo.yaml`; Vercel SPA rewrite/build configuration in `frontend/vercel.json`. These files do not prove the corresponding accounts or live services are configured. |
+| Hosting configuration | Render service template in `render.yaml`; Vercel SPA rewrite/build configuration in `frontend/vercel.json`. These files do not prove the corresponding accounts or live services are configured. |
 | Background work | Celery tasks and Redis configuration exist but are opt-in (`CELERY_ENABLED=false` in the deployment template). Email is also optional and requires SMTP. |
 
 ### Main data flow
@@ -38,7 +38,7 @@ React calls the centralized Axios client (`frontend/src/api.js`) using `VITE_API
 
 | Feature | Status | Problem / evidence | Priority |
 |---|---|---|---|
-| Authentication and role portals | Complete (local tests) | Registration creates customers; portal selection is checked against stored role. Admin/staff controls are protected in backend routes. Password recovery delivery still depends on SMTP. | P1 |
+| Authentication and role portals | Complete (local tests as of audit date) | Customers register publicly; administrator signup requires `ADMIN_REGISTRATION_KEY` and records business name/service area; delivery accounts are admin-created. Portal selection is checked against stored role. Password recovery delivery still depends on SMTP. Latest changes are not covered by this audit's test run. | P1 |
 | Product management/catalogue | Complete (local tests) | Admin CRUD/deactivation and public active catalogue are wired. Product images use URLs/local public assets; runtime availability of third-party image URLs was not tested. | P2 |
 | Cart and checkout | Partial | `ProductsPage` keeps a quantity per product and posts one product per `/orders/` request. There is no cart with multiple line items, address selection, or review/confirmation step in the customer UI, though the API accepts multiple items and an optional address. | P1 |
 | Order management | Partial | Customer orders are created transactionally with stock movements and deliveries; admins can view and cancel/fulfill under status checks. Orders may be accepted with no area-matched executive and remain unassigned. | P1 |

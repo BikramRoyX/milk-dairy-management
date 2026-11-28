@@ -4,12 +4,12 @@ from urllib.parse import urlsplit
 
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt_identity
-from sqlalchemy import func, or_
+from sqlalchemy import or_
 
 from extensions import db
 from models import Product, StockMovement
 from services.audit import record_audit
-from . import role_required
+from . import page_args, paginate_query, role_required
 
 bp = Blueprint('products', __name__, url_prefix='/api/products')
 
@@ -88,11 +88,10 @@ def _product_fields(data, include_stock=False):
 
 @bp.get('/')
 def listing():
-    try:
-        page = max(1, int(request.args.get('page', 1)))
-        per_page = min(100, max(1, int(request.args.get('per_page', 25))))
-    except (TypeError, ValueError):
+    pagination = page_args()
+    if pagination is None:
         return jsonify(error='Invalid pagination values'), 400
+    page, per_page = pagination
     query = Product.query.filter_by(is_active=True)
     category = request.args.get('category', '').strip()
     search = request.args.get('q', '').strip()
@@ -101,13 +100,9 @@ def listing():
     if search:
         query = query.filter(or_(Product.name.ilike(f'%{search[:100]}%'),
                                  Product.category.ilike(f'%{search[:50]}%')))
-    # Keep the public catalogue pagination SQL simple for MySQL-compatible TiDB.
-    # Use a direct COUNT(column) plus LIMIT/OFFSET for MySQL-compatible TiDB.
-    # Query.count() wraps the filtered selection in a derived table, which can
-    # fail on some TiDB versions even though a direct COUNT works.
-    total = query.order_by(None).with_entities(func.count(Product.product_id)).scalar() or 0
-    items = query.order_by(Product.category, Product.name).offset((page - 1) * per_page).limit(per_page).all()
-    pages = (total + per_page - 1) // per_page
+    items, total, pages = paginate_query(
+        query.order_by(Product.category, Product.name), Product.product_id, page, per_page
+    )
     return jsonify(items=[serialize(product) for product in items], page=page,
                    per_page=per_page, total=total, pages=pages)
 
@@ -128,20 +123,20 @@ def all_products():
 @bp.get('/manage')
 @role_required('ADMIN')
 def manage_products():
-    try:
-        page = max(1, int(request.args.get('page', 1)))
-        per_page = min(100, max(1, int(request.args.get('per_page', 25))))
-    except (TypeError, ValueError):
+    pagination = page_args()
+    if pagination is None:
         return jsonify(error='Invalid pagination values'), 400
+    page, per_page = pagination
     query = Product.query
     search = request.args.get('q', '').strip()[:100]
     if search:
         query = query.filter(or_(Product.name.ilike(f'%{search}%'),
                                  Product.category.ilike(f'%{search}%')))
-    result = query.order_by(Product.name, Product.product_id).paginate(
-        page=page, per_page=per_page, error_out=False)
-    return jsonify(items=[serialize(product, include_inventory=True) for product in result.items],
-                   page=page, per_page=per_page, total=result.total, pages=result.pages)
+    items, total, pages = paginate_query(
+        query.order_by(Product.name, Product.product_id), Product.product_id, page, per_page
+    )
+    return jsonify(items=[serialize(product, include_inventory=True) for product in items],
+                   page=page, per_page=per_page, total=total, pages=pages)
 
 
 @bp.get('/<int:product_id>')
@@ -199,7 +194,9 @@ def patch_product(product_id):
     candidate = {'name': data.get('name', product.name), 'unit': data.get('unit', product.unit),
                  'category': data.get('category', product.category),
                  'price_per_unit': data.get('price_per_unit', product.price_per_unit),
-                 'reorder_level': data.get('reorder_level', product.reorder_level)}
+                 'reorder_level': data.get('reorder_level', product.reorder_level),
+                 'description': data.get('description', product.description),
+                 'image_url': data.get('image_url', product.image_url)}
     fields = _product_fields(candidate)
     for key, value in fields.items():
         setattr(product, key, value)

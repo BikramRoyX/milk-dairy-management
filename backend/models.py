@@ -53,6 +53,7 @@ class User(db.Model):
     phone = db.Column(db.String(15), nullable=False)
     address = db.Column(db.Text, nullable=False)
     area = db.Column(db.String(60), nullable=False)
+    business_name = db.Column(db.String(120))
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     auth_version = db.Column(db.Integer, nullable=False, default=0)
     created_at = db.Column(UTCDateTime(), nullable=False, default=utc_now)

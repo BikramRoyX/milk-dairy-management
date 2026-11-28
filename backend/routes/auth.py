@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import ipaddress
 import re
 import secrets
@@ -9,7 +10,7 @@ import bcrypt
 from flask import Blueprint, current_app, jsonify, request
 from flask_jwt_extended import (create_access_token, get_jwt, get_jwt_identity,
                                 jwt_required)
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from extensions import db
@@ -42,10 +43,26 @@ def _password_is_valid(value):
     return isinstance(value, str) and 8 <= len(value) <= 72 and len(value.encode('utf-8')) <= 72
 
 
+def _admin_registration_key():
+    value = current_app.config.get('ADMIN_REGISTRATION_KEY')
+    if not isinstance(value, str):
+        return None
+    normalized = value.strip()
+    lowered = normalized.lower()
+    if (len(normalized) < 32 or lowered in {'change-me', 'changeme', 'secret'}
+            or lowered.startswith('replace-with-') or 'placeholder' in lowered):
+        return None
+    for secret_name in ('JWT_SECRET_KEY', 'QR_SECRET'):
+        other_secret = current_app.config.get(secret_name)
+        if isinstance(other_secret, str) and normalized == other_secret.strip():
+            return None
+    return normalized
+
+
 def _serialize_user(user):
     return {'user_id': user.user_id, 'name': user.name, 'email': user.email,
             'role': user.role, 'phone': user.phone, 'area': user.area,
-            'is_active': user.is_active}
+            'business_name': user.business_name, 'is_active': user.is_active}
 
 
 def _issue_token(user):
@@ -57,8 +74,7 @@ def _issue_token(user):
     return token
 
 
-def _consume_public_limit(bucket_name, limit):
-    """Consume one bounded public-auth attempt without storing a plain IP/email."""
+def _client_ip():
     address = request.remote_addr or 'unknown'
     if current_app.config.get('APP_ENV') == 'production':
         # Render routes public requests through Cloudflare, which supplies this header.
@@ -68,15 +84,16 @@ def _consume_public_limit(bucket_name, limit):
             address = str(ipaddress.ip_address(forwarded_address))
         except ValueError:
             pass
+    return address
+
+
+def _consume_public_limit(bucket_name, limit):
+    """Consume one bounded public-auth attempt without storing a plain IP/email."""
+    address = _client_ip()
     subject = f'{bucket_name}:{address}'
     bucket_key = hashlib.sha256(subject.encode('utf-8')).hexdigest()
     now = datetime.now(timezone.utc)
     window = timedelta(seconds=current_app.config.get('LOGIN_WINDOW_SECONDS', 900))
-
-    # PostgreSQL advisory locking is legacy-only; MySQL row locks cover existing buckets.
-    if db.engine.dialect.name == 'postgresql':
-        lock_id = int.from_bytes(bytes.fromhex(bucket_key[:16]), 'big', signed=True)
-        db.session.execute(text('SELECT pg_advisory_xact_lock(:lock_id)'), {'lock_id': lock_id})
     bucket = db.session.scalar(select(LoginAttempt).where(
         LoginAttempt.subject_hash == bucket_key).with_for_update())
     if bucket and now - bucket.window_started_at < window and bucket.attempt_count >= limit:
@@ -108,8 +125,24 @@ def register():
     if any(not isinstance(data.get(key), str) or not data[key].strip() for key in fields):
         return jsonify(error='All fields are required'), 400
     role = data.get('role', 'CUSTOMER')
-    if role != 'CUSTOMER':
-        return jsonify(error='Public registration creates customer accounts only'), 400
+    if not isinstance(role, str) or role not in {'CUSTOMER', 'ADMIN'}:
+        return jsonify(
+            error='Public registration is available for customers and key-authorized administrators only'
+        ), 400
+    if role == 'ADMIN':
+        business_name = data.get('business_name')
+        if (not isinstance(business_name, str) or not business_name.strip()
+                or len(business_name.strip()) > 120):
+            return jsonify(error='Enter a valid business name'), 400
+        registration_key = _admin_registration_key()
+        if registration_key is None:
+            return jsonify(
+                error='Administrator self-registration is not enabled. Contact the deployment owner.'
+            ), 503
+        submitted_key = data.get('admin_registration_key')
+        if not isinstance(submitted_key, str) or not hmac.compare_digest(
+                registration_key.encode('utf-8'), submitted_key.strip().encode('utf-8')):
+            return jsonify(error='Invalid administrator registration key'), 403
     email = data['email'].strip().lower()
     name, phone, address, area = (data[key].strip() for key in ('name', 'phone', 'address', 'area'))
     password = data['password']
@@ -118,28 +151,112 @@ def register():
         return jsonify(error='Invalid registration details'), 400
     if User.query.filter_by(email=email).first():
         return jsonify(error='Email already registered'), 409
-    user = User(name=name, email=email, password_hash=hash_password(password), role='CUSTOMER',
-                phone=phone, address=address, area=area)
+    user = User(name=name, email=email, password_hash=hash_password(password), role=role,
+                phone=phone, address=address, area=area,
+                business_name=(data['business_name'].strip() if role == 'ADMIN' else None))
     try:
         db.session.add(user)
         db.session.flush()
-        db.session.add(CustomerAddress(user_id=user.user_id, label='Home', address=address,
-                                       area=area, phone=phone, is_default=True))
+        if role == 'CUSTOMER':
+            db.session.add(CustomerAddress(user_id=user.user_id, label='Home', address=address,
+                                           area=area, phone=phone, is_default=True))
         record_audit(user.user_id, 'auth.register', 'user', user.user_id)
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
         return jsonify(error='Email already registered'), 409
-    return jsonify(message='Registered', user_id=user.user_id, role='CUSTOMER',
+    message = (
+        'Administrator account created. Sign in to open the admin workspace.'
+        if role == 'ADMIN' else 'Registered'
+    )
+    return jsonify(message=message, user_id=user.user_id, role=role,
                    pending_approval=False), 201
 
 
+@bp.post('/signup')
+def signup():
+    """Create a new customer or administrator account.
+
+    Accepts {name, email, phone, password, role, admin_key?}.
+    Role values: customer, admin/administrator, delivery/delivery_executive.
+    Administrator registration requires ADMIN_REGISTRATION_KEY.
+    """
+    limited = _consume_public_limit(
+        'registration', current_app.config.get('REGISTER_MAX_ATTEMPTS', 5))
+    if limited:
+        return limited, 429
+    data = request.get_json(silent=True) or {}
+    name = str(data.get('name', '')).strip()
+    email = str(data.get('email', '')).strip().lower()
+    phone = str(data.get('phone', '')).strip()
+    password = data.get('password')
+    raw_role = str(data.get('role', 'customer')).strip().lower()
+    admin_key = data.get('admin_key')
+
+    role_map = {'customer': 'CUSTOMER', 'admin': 'ADMIN', 'administrator': 'ADMIN',
+                'delivery': 'DELIVERY', 'delivery_executive': 'DELIVERY'}
+    role = role_map.get(raw_role)
+    if role is None:
+        return jsonify(error='Invalid account role. Choose Customer, Dairy Administrator, or Delivery Executive.'), 400
+    if role == 'DELIVERY':
+        return jsonify(error='Delivery executive accounts are created by a dairy administrator.'), 400
+    if not name or len(name) > 100:
+        return jsonify(error='Enter a valid full name.'), 400
+    if not EMAIL_RE.fullmatch(email) or len(email) > 150:
+        return jsonify(error='Enter a valid email address.'), 400
+    if not phone or len(phone) > 15:
+        return jsonify(error='Enter a valid mobile number.'), 400
+    if not _password_is_valid(password):
+        return jsonify(error='Password must be between 8 and 72 characters.'), 400
+    if role == 'ADMIN':
+        registration_key = _admin_registration_key()
+        if registration_key is None:
+            return jsonify(
+                error='Admin registration is not configured on the server.'
+            ), 500
+        if not isinstance(admin_key, str) or not hmac.compare_digest(
+                registration_key.encode('utf-8'), str(admin_key).strip().encode('utf-8')):
+            return jsonify(error='Invalid Administrator Key. Access denied.'), 403
+        business_name = str(data.get('business_name', name)).strip()[:120]
+        if not business_name:
+            return jsonify(error='Enter a business name.'), 400
+    else:
+        business_name = None
+    if User.query.filter_by(email=email).first():
+        return jsonify(error='An account with this email already exists.'), 409
+    area = str(data.get('area', '')).strip()[:60] or 'General'
+    address = str(data.get('address', '')).strip()[:2000] or 'Not provided'
+    user = User(name=name, email=email, password_hash=hash_password(password),
+                role=role, phone=phone, address=address, area=area,
+                business_name=business_name)
+    try:
+        db.session.add(user)
+        db.session.flush()
+        if role == 'CUSTOMER':
+            db.session.add(CustomerAddress(user_id=user.user_id, label='Home',
+                                           address=address, area=area, phone=phone,
+                                           is_default=True))
+        record_audit(user.user_id, 'auth.signup', 'user', user.user_id)
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify(error='An account with this email already exists.'), 409
+    token = _issue_token(user)
+    return jsonify(message='Account created successfully',
+                   access_token=token, role=user.role,
+                   user=_serialize_user(user)), 201
+
+
 def _login_bucket(email):
-    return hashlib.sha256(email.encode('utf-8')).hexdigest()
+    return hashlib.sha256(f'{email}:{_client_ip()}'.encode('utf-8')).hexdigest()
 
 
 @bp.post('/login')
 def login():
+    limited = _consume_public_limit(
+        'login-ip', current_app.config.get('LOGIN_IP_MAX_ATTEMPTS', 25))
+    if limited:
+        return limited, 429
     data = request.get_json(silent=True) or {}
     email = str(data.get('email', '')).strip().lower()
     password = data.get('password')

@@ -4,7 +4,7 @@ import secrets
 
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt, get_jwt_identity
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from extensions import db
@@ -13,7 +13,7 @@ from services.audit import record_audit
 from services.delivery import business_today, make_qr_hash, qr_expiry
 from services.inventory import add_stock, adjust_stock
 from services.notifications import notify_user
-from . import role_required
+from . import page_args, paginate_query, role_required
 
 bp = Blueprint('orders', __name__, url_prefix='/api/orders')
 CENT = Decimal('0.01')
@@ -48,17 +48,14 @@ def _select_delivery_exec(area, scheduled_date):
         DeliveryExec.exec_id).all()
     if not candidates:
         return None
-    return min(candidates, key=lambda executive: Delivery.query.filter_by(
-        exec_id=executive.exec_id, scheduled_date=scheduled_date).count())
-
-
-def _page_args():
-    try:
-        page = max(1, int(request.args.get('page', 1)))
-        per_page = min(100, max(1, int(request.args.get('per_page', 25))))
-        return page, per_page
-    except (TypeError, ValueError):
-        return None
+    counts = dict(
+        db.session.query(Delivery.exec_id, func.count(Delivery.delivery_id))
+        .filter(Delivery.exec_id.in_([executive.exec_id for executive in candidates]),
+                Delivery.scheduled_date == scheduled_date)
+        .group_by(Delivery.exec_id)
+        .all()
+    )
+    return min(candidates, key=lambda executive: counts.get(executive.exec_id, 0))
 
 
 @bp.post('/')
@@ -178,7 +175,7 @@ def create():
 @bp.get('/mine')
 @role_required('CUSTOMER')
 def mine():
-    pagination = _page_args()
+    pagination = page_args()
     if pagination is None:
         return jsonify(error='Invalid pagination values'), 400
     page, per_page = pagination
@@ -194,10 +191,12 @@ def mine():
         if status not in ('CONFIRMED', 'FULFILLED', 'CANCELLED'):
             return jsonify(error='Invalid order status filter'), 400
         query = query.filter(Order.status == status)
-    result = query.order_by(
-        Order.created_at.desc(), Order.order_id.desc()).paginate(page=page, per_page=per_page, error_out=False)
-    return jsonify(items=[serialize_order(order) for order in result.items], page=page,
-                   per_page=per_page, total=result.total, pages=result.pages)
+    items, total, pages = paginate_query(
+        query.order_by(Order.created_at.desc(), Order.order_id.desc()),
+        Order.order_id, page, per_page,
+    )
+    return jsonify(items=[serialize_order(order) for order in items], page=page,
+                   per_page=per_page, total=total, pages=pages)
 
 
 @bp.get('/<int:order_id>')
@@ -212,7 +211,7 @@ def get_order(order_id):
 @bp.get('/')
 @role_required('ADMIN')
 def listing():
-    pagination = _page_args()
+    pagination = page_args()
     if pagination is None:
         return jsonify(error='Invalid pagination values'), 400
     page, per_page = pagination
@@ -228,10 +227,12 @@ def listing():
         if status not in ('CONFIRMED', 'FULFILLED', 'CANCELLED'):
             return jsonify(error='Invalid order status filter'), 400
         query = query.filter(Order.status == status)
-    result = query.order_by(Order.created_at.desc(), Order.order_id.desc()).paginate(
-        page=page, per_page=per_page, error_out=False)
-    return jsonify(items=[serialize_order(order) for order in result.items], page=page,
-                   per_page=per_page, total=result.total, pages=result.pages)
+    items, total, pages = paginate_query(
+        query.order_by(Order.created_at.desc(), Order.order_id.desc()),
+        Order.order_id, page, per_page,
+    )
+    return jsonify(items=[serialize_order(order) for order in items], page=page,
+                   per_page=per_page, total=total, pages=pages)
 
 
 @bp.patch('/<int:order_id>/status')

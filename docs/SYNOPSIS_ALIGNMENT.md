@@ -12,9 +12,9 @@ The approved synopsis defines exactly three roles. The application keeps those t
 | Delivery Executive | `DELIVERY` | Delivery executive | Assigned daily route and addresses, delivery history, QR confirmation, and failed-delivery reporting. |
 | Customer | `CUSTOMER` | Customer | Self-registration, catalogue, orders, subscriptions, delivery schedule/history, invoices, payment records, complaints, notifications and profile. |
 
-The sign-in screen now asks the user to choose a portal, and the API rejects credentials when the selected portal does not match the account's stored role. All roles use the same secure `/api/auth/login` service; a portal choice is not a substitute for server-side authorization. Public registration creates only a customer account. There is no public administrator or delivery-executive registration. The frontend also guards role routes, while backend endpoint permissions and ownership checks remain authoritative. Focused SQLite authentication coverage passed for all three role matches, mismatches, and malformed portal input (18 tests across the auth and role-workflow files); browser-based staging journeys remain unverified.
+The sign-in screen asks the user to choose a portal, and the API rejects credentials when the selected portal does not match the account's stored role. All roles use the same secure `/api/auth/login` service; a portal choice is not a substitute for server-side authorization. Customer registration is public. Administrator registration requires the private `ADMIN_REGISTRATION_KEY` and collects a business name and service area; delivery-executive accounts are created by an administrator. The frontend also guards role routes, while backend endpoint permissions and ownership checks remain authoritative. Focused auth and registration tests are present, but the latest changes have not been run; browser-based staging journeys remain unverified.
 
-This maps to the synopsis's “Login page (All)” and its three dedicated interfaces; the academic title and role definitions are unchanged. Portal behavior has focused automated coverage, but successful CI and full browser-based role journeys still need to be confirmed after the code is pushed and deployed.
+This maps to the synopsis's “Login page (All)” and its three dedicated interfaces; the academic title and role definitions are unchanged. Successful CI and full browser-based role journeys still need to be confirmed after the code is pushed and deployed.
 
 The page route map is defined in `frontend/src/App.jsx` and `frontend/src/pages/WorkspacePage.jsx`; server role matching is in `backend/routes/auth.py`; endpoint permissions are inventoried in `backend/API.md`.
 
@@ -33,7 +33,7 @@ TiDB Cloud Starter is MySQL-protocol-compatible, not Oracle MySQL 8. The checked
 
 ## Migration safety
 
-`20261118_0001` is only for a new empty database. It does not convert an existing PostgreSQL schema or import data. The old PostgreSQL audit/plan files are marked superseded. No live database has been changed by these local code edits.
+`20261118_0001` is only for a new empty database. It does not convert an existing PostgreSQL schema or import data. Superseded PostgreSQL planning documents were removed from the current docs set. No live database has been changed by these local code edits.
 
 ## Remaining proof before claiming full alignment
 

@@ -23,6 +23,17 @@ export function AuthProvider({ children }) {
     setUser(result.user);
     return result;
   }, []);
+  const signup = useCallback(async (payload) => {
+    const result = await api.post('/auth/signup', payload);
+    const role = result?.user?.role;
+    if (!['ADMIN', 'CUSTOMER'].includes(role)) {
+      throw new Error('The server could not verify this account role.');
+    }
+    sessionStorage.setItem('token', result.access_token);
+    sessionStorage.setItem('user', JSON.stringify(result.user));
+    setUser(result.user);
+    return result;
+  }, []);
   const logout = useCallback(async () => {
     try { if (sessionStorage.getItem('token')) await api.post('/auth/logout', {}); } catch {
       // Always clear local credentials; the server-side token has a bounded expiry.
@@ -34,7 +45,7 @@ export function AuthProvider({ children }) {
       setUser(null);
     }
   }, []);
-  const value = useMemo(() => ({ user, login, logout }), [user, login, logout]);
+  const value = useMemo(() => ({ user, login, signup, logout }), [user, login, signup, logout]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

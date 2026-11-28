@@ -12,13 +12,13 @@ The owner supplied [https://milk-dairy-management-xi.vercel.app/](https://milk-d
 
 ### User accounts
 
-There are no shared demo accounts or prefilled demo credentials on the login page. Customers can create their own accounts through registration. Admin and delivery accounts must be provisioned by an authorized administrator.
+There are no shared demo accounts or prefilled demo credentials on the login page. Customers can create their own accounts through registration. Administrators can self-register when the deployment owner has configured and privately shared the administrator registration key. Delivery accounts are created by an administrator.
 
-For a new database, create the initial administrator from the backend environment after migrations have been applied: run `flask --app app:app create-admin` from `backend/` and follow the prompts. The command refuses to run once an administrator already exists, and reads the password without echoing it. Keep the database URL in a local environment variable or the hosting provider's secret settings; never paste it into chat or commit it. After the first administrator signs in, create delivery-executive accounts from **Admin → Employees**. Public sign-up always creates a customer, even if a caller submits a different role.
+To enable administrator self-registration, configure `ADMIN_REGISTRATION_KEY` as a unique random secret of at least 32 characters in Render's private backend environment settings, then redeploy. Give the key only to approved administrators through a secure channel; never put it in Vercel variables, frontend code, chat, or Git. On the login page, choose **Dairy administrator → Create administrator account**, enter the business name, service area, key, and account details, then sign in using the created account. Admin login opens **Admin → Overview** and shows the registered business name and service area. If the key is not configured, administrator registration remains disabled. As an alternative bootstrap path, run `flask --app app:app create-admin` from `backend/` after migrations; it refuses to run once an administrator already exists and reads the password without echoing it. After an administrator signs in, create delivery-executive accounts from **Admin → Employees**. Public registration cannot create delivery accounts.
 
 ### Role-specific sign-in and workspaces
 
-The sign-in page offers three portals: **Customer**, **Dairy administrator** (the synopsis's Administrator role), and **Delivery executive**. Use `/login?portal=customer`, `/login?portal=admin`, or `/login?portal=delivery` to open a portal directly. The API checks that the selected portal matches the account's stored role before issuing a JWT, and successful sign-in opens that role's home page: `/customer/home`, `/admin/overview`, or `/delivery/today`. Protected routes send a signed-in user attempting another role's URL back to their own workspace. Customer self-registration creates only a CUSTOMER account; an administrator creates delivery-executive accounts. There is no public administrator signup. Each role receives its own route set, navigation, and workspace styling, consistent with the synopsis's “Login page (All)” design.
+The sign-in page offers three portals: **Customer**, **Dairy administrator** (the synopsis's Administrator role), and **Delivery executive**. Use `/login?portal=customer`, `/login?portal=admin`, or `/login?portal=delivery` to open a portal directly. The API checks that the selected portal matches the account's stored role before issuing a JWT, and successful sign-in opens that role's home page: `/customer/home`, `/admin/overview`, or `/delivery/today`. Protected routes send a signed-in user attempting another role's URL back to their own workspace. Customer self-registration creates a CUSTOMER account; administrator self-registration requires the private key described above; an administrator creates delivery-executive accounts. Each role receives its own route set, navigation, and workspace styling, consistent with the synopsis's “Login page (All)” design.
 
 ## Hosting architecture
 
@@ -35,7 +35,7 @@ Password recovery sends a one-time, expiring email link only when SMTP is config
 
 ## Configure the production environment
 
-1. Configure the Render service from `render.yaml` with a production `DATABASE_URL`, independent random `JWT_SECRET_KEY` and `QR_SECRET`, exact `FRONTEND_ORIGIN`, and MySQL TLS settings. In TiDB IP Access Control, allow the Render service's outbound IP ranges from its Dashboard **Connect → Outbound** tab; allowing only your computer's IP does not allow Render. See [Render outbound IP addresses](https://render.com/docs/outbound-ip-addresses). Keep all credentials in Render, not in GitHub or Vercel.
+1. Configure the Render service from `render.yaml` with a production `DATABASE_URL`, independent random `JWT_SECRET_KEY` and `QR_SECRET`, exact `FRONTEND_ORIGIN`, and MySQL TLS settings. Set `ADMIN_REGISTRATION_KEY` in Render's private environment to enable administrator self-registration; leave it unset to disable that path. In TiDB IP Access Control, allow the Render service's outbound IP ranges from its Dashboard **Connect → Outbound** tab; allowing only your computer's IP does not allow Render. See [Render outbound IP addresses](https://render.com/docs/outbound-ip-addresses). Keep all credentials in Render, not in GitHub or Vercel.
 2. Use a dedicated production database. In Render Shell (service root `backend`), run `flask --app app db upgrade` only after confirming the database is empty and intended for this application. The initial migration refuses databases that already contain application tables; do not run it against existing customer data.
 3. In Vercel, set `VITE_API_URL` to the production Render API URL ending in `/api`, then redeploy. No demo-account or demo-mode setting is required.
 4. Verify `/api/health/ready` reports database and schema checks as `ok`, and test registration in a separate staging environment before inviting real users.
@@ -52,9 +52,9 @@ Requirements: Python 3.11, Node.js 24, npm, and access to a disposable local MyS
    python -m venv .venv
    .\.venv\Scripts\Activate.ps1
    python -m pip install -r requirements.txt
-   Copy-Item .env.development.example .env
+   Copy-Item .env.example .env
    ~~~
-2. Put local development settings and unique random JWT/QR secrets in backend/.env. Never commit that file. Use a disposable database.
+2. Put local development settings and unique random JWT/QR secrets in backend/.env. Set a separate `ADMIN_REGISTRATION_KEY` there if you want to test administrator signup locally. Never commit that file. Use a disposable database.
 3. Apply schema migrations and start the API:
    ~~~powershell
    flask --app app db upgrade
@@ -85,4 +85,4 @@ Admin can create a delivery schedule in the delivery-management screen and gener
 
 ## Environment variables
 
-Use the .env.example templates as examples only. Render stores private API variables: APP_ENV, DATABASE_URL, JWT_SECRET_KEY, QR_SECRET, FRONTEND_ORIGIN, MySQL TLS/pool settings, optional Redis/Celery settings, and optional SMTP settings. Vercel needs only the public VITE_API_URL. Never store database passwords, JWT/QR secrets, Redis credentials, SMTP passwords, or personal data in GitHub or frontend variables.
+Use `backend/.env.example` for local backend settings. The backend test, staging, and production example files are separate environment-specific references; `frontend/.env.example` contains only the public API URL. Render stores private API variables: APP_ENV, DATABASE_URL, JWT_SECRET_KEY, QR_SECRET, optional ADMIN_REGISTRATION_KEY, FRONTEND_ORIGIN, MySQL TLS/pool settings, optional Redis/Celery settings, and optional SMTP settings. Vercel needs only the public VITE_API_URL. Never copy downloaded hosted secrets into source files, or store database passwords, JWT/QR/admin-registration secrets, Redis credentials, SMTP passwords, or personal data in GitHub or frontend variables.

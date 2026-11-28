@@ -5,7 +5,7 @@ from sqlalchemy import or_
 from extensions import db
 from models import CustomerAddress, User
 from services.audit import record_audit
-from . import role_required
+from . import page_args, paginate_query, role_required
 from .auth import EMAIL_RE, _password_is_valid, hash_password
 
 bp = Blueprint('customers', __name__, url_prefix='/api/customers')
@@ -23,19 +23,10 @@ def _serialize_customer(user):
             'is_active': user.is_active, 'created_at': user.created_at.isoformat()}
 
 
-def _positive_pagination():
-    try:
-        page = max(1, int(request.args.get('page', 1)))
-        per_page = min(100, max(1, int(request.args.get('per_page', 25))))
-    except (TypeError, ValueError):
-        return None
-    return page, per_page
-
-
 @bp.get('/')
 @role_required('ADMIN')
 def listing():
-    pagination = _positive_pagination()
+    pagination = page_args()
     if pagination is None:
         return jsonify(error='Invalid pagination values'), 400
     page, per_page = pagination
@@ -44,9 +35,11 @@ def listing():
     if search:
         like = f'%{search[:100]}%'
         query = query.filter(or_(User.name.ilike(like), User.email.ilike(like), User.phone.ilike(like)))
-    result = query.order_by(User.name, User.user_id).paginate(page=page, per_page=per_page, error_out=False)
-    return jsonify(items=[_serialize_customer(user) for user in result.items], page=page,
-                   per_page=per_page, total=result.total, pages=result.pages)
+    items, total, pages = paginate_query(
+        query.order_by(User.name, User.user_id), User.user_id, page, per_page,
+    )
+    return jsonify(items=[_serialize_customer(user) for user in items], page=page,
+                   per_page=per_page, total=total, pages=pages)
 
 
 @bp.post('/')

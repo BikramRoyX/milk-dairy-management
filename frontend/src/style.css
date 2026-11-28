@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap');
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -1108,4 +1108,50 @@ tbody tr:hover { background: #fbfcfa; }
   .cart-summary li { grid-template-columns: minmax(80px, 1fr) 72px 36px; }
   .cart-summary li > span:nth-child(2) { display: none; }
   .cart-summary h2 { font-size: 16px; }
+}
+
+/* Auth shared links */
+.auth-links a { color: var(--green-700); font-weight: 700; }
+.auth-links a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.auth-back-link { display: inline-flex; align-items: center; gap: 6px; color: var(--green-700); font-size: 12px; font-weight: 700; }
+
+/* Delivery workspace (route dashboard, quick actions, next stops) */
+.delivery-route-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 17px; }
+.delivery-welcome-banner { position: relative; display: flex; min-height: 150px; align-items: center; justify-content: space-between; gap: 22px; overflow: hidden; margin-bottom: 18px; border: 1px solid var(--line); border-radius: 18px; padding: 26px 28px; background: radial-gradient(circle at 88% 18%, #ffffffc9 0, transparent 30%), linear-gradient(120deg, var(--green-50), #fff 60%, var(--warm)); }
+.delivery-welcome-copy { position: relative; z-index: 1; max-width: 620px; }
+.delivery-welcome-copy h2 { margin: 8px 0 6px; color: var(--green-950); font-family: Manrope, sans-serif; font-size: clamp(22px, 3vw, 30px); letter-spacing: -.045em; }
+.delivery-welcome-copy p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.delivery-welcome-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.delivery-quick-actions { margin-bottom: 18px; }
+.delivery-quick-actions > h2 { margin: 0 0 12px; color: var(--green-950); font-family: Manrope, sans-serif; font-size: 16px; letter-spacing: -.02em; }
+.quick-action-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.quick-action-card { position: relative; display: flex; min-height: 120px; flex-direction: column; gap: 6px; border: 1px solid var(--line); border-radius: 14px; padding: 16px; background: #fff; color: var(--green-800); box-shadow: 0 4px 14px #0f172a08; transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+.quick-action-card:hover { transform: translateY(-3px); border-color: var(--green-600); box-shadow: 0 14px 30px #0f172a14; }
+.quick-action-card > span { color: var(--green-950); font-size: 13px; font-weight: 700; }
+.quick-action-card > small { color: var(--muted); font-size: 10px; line-height: 1.5; }
+.quick-action-card > svg:last-child { position: absolute; top: 16px; right: 16px; color: #94a3b8; }
+.delivery-stop-list { display: flex; flex-direction: column; gap: 10px; }
+.delivery-stop-card { display: grid; grid-template-columns: 37px 1fr auto; align-items: center; gap: 13px; border-top: 1px solid #f1f5f9; padding: 12px 0; }
+.delivery-stop-card:first-child { border-top: 0; padding-top: 0; }
+.delivery-stop-info { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
+.delivery-stop-info strong { color: var(--green-950); font-size: 12px; }
+.delivery-stop-info small { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 10px; }
+@media (max-width: 1120px) {
+  .quick-action-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .delivery-route-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .delivery-welcome-banner { min-height: 0; flex-direction: column; align-items: flex-start; padding: 20px; }
+  .quick-action-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .quick-action-card { min-height: 104px; padding: 13px; }
+  .quick-action-card > svg:last-child { top: 13px; right: 13px; }
+  .delivery-stop-card { grid-template-columns: 30px 1fr; gap: 9px; }
+  .delivery-stop-card > .status-badge { grid-column: 2; justify-self: start; }
+}
+@media (max-width: 480px) {
+  .delivery-route-stats { grid-template-columns: 1fr 1fr; }
+  .quick-action-grid { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .quick-action-card, .quick-action-card:hover { transition: none; transform: none; }
 }

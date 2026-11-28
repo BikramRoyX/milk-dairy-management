@@ -17,7 +17,7 @@ from models import (Bill, BillLineItem, Delivery, Order, OrderItem, PaymentTrans
                     Subscription, User)
 from services.audit import record_audit
 from services.notifications import notify_user
-from . import role_required
+from . import page_args, paginate_query, role_required
 
 bp = Blueprint('bills', __name__, url_prefix='/api/bills')
 CENT = Decimal('0.01')
@@ -141,14 +141,16 @@ def mine():
 @bp.get('/')
 @role_required('ADMIN')
 def listing():
-    try:
-        page = max(1, int(request.args.get('page', 1)))
-        per_page = min(100, max(1, int(request.args.get('per_page', 25))))
-    except (TypeError, ValueError):
+    pagination = page_args()
+    if pagination is None:
         return jsonify(error='Invalid pagination values'), 400
-    result = Bill.query.order_by(Bill.generated_at.desc()).paginate(page=page, per_page=per_page, error_out=False)
-    return jsonify(items=[serialize(bill, include_details=False) for bill in result.items],
-                   page=page, per_page=per_page, total=result.total, pages=result.pages)
+    page, per_page = pagination
+    items, total, pages = paginate_query(
+        Bill.query.order_by(Bill.generated_at.desc(), Bill.bill_id.desc()),
+        Bill.bill_id, page, per_page,
+    )
+    return jsonify(items=[serialize(bill, include_details=False) for bill in items],
+                   page=page, per_page=per_page, total=total, pages=pages)
 
 
 @bp.get('/<int:bill_id>')

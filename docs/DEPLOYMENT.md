@@ -58,7 +58,7 @@ The backend readiness endpoint checks MySQL connectivity, expected application t
 
 ## Migrations
 
-The initial revision `20261118_0001` is a **fresh, empty-database baseline**. It refuses to run if application tables already exist; it intentionally cannot downgrade because dropping the baseline could destroy data. Existing PostgreSQL databases or MySQL datasets are not converted by this revision. Revision `20261120_0002` adds nullable product description and image URL columns and is an additive upgrade for existing MySQL/TiDB installations.
+The initial revision `20261118_0001` is a **fresh, empty-database baseline**. It refuses to run if application tables already exist; it intentionally cannot downgrade because dropping the baseline could destroy data. Existing PostgreSQL databases or MySQL datasets are not converted by this revision. Revisions `20261120_0002` and `20261121_0003` add product/order-delivery fields. Revision `20261127_0004` adds the nullable `users.business_name` field used by admin signup; run the normal `flask --app app db upgrade` step to apply it before using the updated API.
 
 First validate migrations in a disposable staging database. For a new production database, only after confirming it contains no application tables and that Render's `DATABASE_URL` points to that database, open the service's **Shell** and run from its `backend/` root:
 
@@ -78,7 +78,7 @@ Configure one Vercel production project with root directory `frontend`, build co
 
 ## User accounts
 
-Customers create their own accounts through registration. Admin and delivery accounts must be provisioned by an authorized administrator. Test registration and role access in a disposable staging environment before inviting real users. Do not seed synthetic accounts into production.
+Customers create their own accounts through registration. Administrator self-registration requires the private `ADMIN_REGISTRATION_KEY` configured in Render; keep it out of the frontend and share it only with approved administrators. Delivery accounts are created by an administrator. Test registration and role access in a disposable staging environment before inviting real users. Do not seed synthetic accounts into production.
 
 ## Backups and restore
 

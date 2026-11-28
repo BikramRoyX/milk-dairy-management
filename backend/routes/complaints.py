@@ -8,7 +8,7 @@ from extensions import db
 from models import Complaint, User
 from services.audit import record_audit
 from services.notifications import notify_user
-from . import role_required
+from . import page_args, paginate_query, role_required
 
 bp = Blueprint('complaints', __name__, url_prefix='/api/complaints')
 
@@ -53,20 +53,22 @@ def mine():
 @bp.get('/')
 @role_required('ADMIN')
 def listing():
-    try:
-        page = max(1, int(request.args.get('page', 1)))
-        per_page = min(100, max(1, int(request.args.get('per_page', 25))))
-    except (TypeError, ValueError):
+    pagination = page_args()
+    if pagination is None:
         return jsonify(error='Invalid pagination values'), 400
+    page, per_page = pagination
     query = Complaint.query
     status = request.args.get('status')
     if status:
         if status not in ('OPEN', 'IN_PROGRESS', 'RESOLVED'):
             return jsonify(error='Invalid status filter'), 400
         query = query.filter_by(status=status)
-    result = query.order_by(Complaint.created_at.desc()).paginate(page=page, per_page=per_page, error_out=False)
-    return jsonify(items=[serialize(complaint) for complaint in result.items], page=page,
-                   per_page=per_page, total=result.total, pages=result.pages)
+    items, total, pages = paginate_query(
+        query.order_by(Complaint.created_at.desc(), Complaint.complaint_id.desc()),
+        Complaint.complaint_id, page, per_page,
+    )
+    return jsonify(items=[serialize(complaint) for complaint in items], page=page,
+                   per_page=per_page, total=total, pages=pages)
 
 
 @bp.patch('/<int:complaint_id>/assignment')
