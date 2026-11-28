@@ -6,9 +6,9 @@ import {
   Milk, Package, Settings, ShoppingBag, ShoppingCart, Truck, UserRound,
   Users, X,
 } from 'lucide-react';
-import { useAuth } from './auth.jsx';
-import LoginPage, { homeFor } from './pages/LoginPage.jsx';
-import LandingPage from './pages/LandingPage.jsx';
+import { useAuth } from '../auth.jsx';
+import LoginPage, { homeFor } from './LoginPage.jsx';
+import LandingPage from './LandingPage.jsx';
 
 // Re-export shared utilities and components
 export {
@@ -16,7 +16,7 @@ export {
   useEndpoint, useNotice, formatDate, businessToday, offsetBusinessDate, money,
   Surface, SectionHeader, SubmitButton, accountDisplayName, customerGreeting,
   ProductImage, UserGlyph,
-} from './pages/shared.jsx';
+} from './shared.jsx';
 
 // Re-export shared role-based page components
 export {
@@ -24,23 +24,23 @@ export {
   OrdersPage, SubscriptionsPage, BillingPage, PaymentsPage, ComplaintsPage,
   DeliveriesPage, CustomerDeliveries, AdminDeliveries,
   SubscriptionActions, AdminSubscriptionActions, ComplaintStatus, RatingAction,
-} from './pages/shared-pages.jsx';
+} from './shared-pages.jsx';
 
 // Re-export admin pages
 export {
   AdminOverview, CustomersPage, EmployeesPage, InventoryPage, SuppliersPage,
   AnalyticsPage, ReportsPage, SettingsPage,
-} from './pages/admin.jsx';
+} from './admin.jsx';
 
 // Re-export customer pages
-export { CustomerHome, ProfilePage, NotificationsPage } from './pages/customer.jsx';
+export { CustomerHome, ProfilePage, NotificationsPage } from './customer.jsx';
 
 // Re-export delivery pages
-export { DeliveryToday, DeliveryHistory, VerifyPage } from './pages/delivery.jsx';
+export { DeliveryToday, DeliveryHistory, VerifyPage } from './delivery.jsx';
 
-const AdminWorkspace = lazy(() => import('./pages/AdminWorkspace.jsx'));
-const CustomerWorkspace = lazy(() => import('./pages/CustomerWorkspace.jsx'));
-const DeliveryWorkspace = lazy(() => import('./pages/DeliveryWorkspace.jsx'));
+const AdminWorkspace = lazy(() => import('./AdminWorkspace.jsx'));
+const CustomerWorkspace = lazy(() => import('./CustomerWorkspace.jsx'));
+const DeliveryWorkspace = lazy(() => import('./DeliveryWorkspace.jsx'));
 
 const navItems = {
   ADMIN: [
