@@ -1,9 +1,10 @@
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt_identity
+from sqlalchemy import func
 
 from extensions import db
 from models import Notification
-from . import role_required
+from . import page_args, paginate_query, role_required
 
 bp = Blueprint('notifications', __name__, url_prefix='/api/notifications')
 
@@ -14,21 +15,31 @@ def serialize(row):
             'sent_at': row.sent_at.isoformat()}
 
 
+@bp.get('/unread-count')
+@role_required('ADMIN', 'CUSTOMER', 'DELIVERY')
+def unread_count():
+    count = (db.session.query(func.count(Notification.notif_id))
+             .filter_by(user_id=int(get_jwt_identity()), is_read=False)
+             .scalar() or 0)
+    return jsonify(unread_count=count)
+
+
 @bp.get('/mine')
 @role_required('ADMIN', 'CUSTOMER', 'DELIVERY')
 def mine():
-    try:
-        page = max(1, int(request.args.get('page', 1)))
-        per_page = min(100, max(1, int(request.args.get('per_page', 25))))
-    except (TypeError, ValueError):
+    pagination = page_args()
+    if pagination is None:
         return jsonify(error='Invalid pagination values'), 400
+    page, per_page = pagination
     query = Notification.query.filter_by(user_id=int(get_jwt_identity()))
     if request.args.get('unread') == 'true':
         query = query.filter_by(is_read=False)
-    result = query.order_by(Notification.sent_at.desc(), Notification.notif_id.desc()).paginate(
-        page=page, per_page=per_page, error_out=False)
-    return jsonify(items=[serialize(row) for row in result.items], page=page,
-                   per_page=per_page, total=result.total, pages=result.pages)
+    items, total, pages = paginate_query(
+        query.order_by(Notification.sent_at.desc(), Notification.notif_id.desc()),
+        Notification.notif_id, page, per_page,
+    )
+    return jsonify(items=[serialize(row) for row in items], page=page,
+                   per_page=per_page, total=total, pages=pages)
 
 
 @bp.patch('/<int:notification_id>/read')

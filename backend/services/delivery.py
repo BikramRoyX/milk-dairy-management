@@ -4,7 +4,9 @@ import secrets
 from calendar import monthrange
 from datetime import date, datetime, time, timezone
 from zoneinfo import ZoneInfo
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import joinedload
 
 from extensions import db
 from models import (Delivery, DeliveryExec, Subscription, SubscriptionSkip)
@@ -58,21 +60,49 @@ def is_due(subscription, day):
 
 def generate_schedule(day):
     created = 0
-    subscriptions = Subscription.query.filter_by(status='ACTIVE').order_by(Subscription.sub_id).all()
+    subscriptions = (
+        Subscription.query
+        .options(joinedload(Subscription.user), joinedload(Subscription.product))
+        .filter_by(status='ACTIVE')
+        .order_by(Subscription.sub_id)
+        .all()
+    )
+    if not subscriptions:
+        return 0
+    skipped_sub_ids = {
+        row[0] for row in db.session.query(SubscriptionSkip.sub_id).filter_by(skip_date=day).all()
+    }
+    existing_sub_ids = {
+        row[0] for row in db.session.query(Delivery.sub_id)
+        .filter(Delivery.scheduled_date == day, Delivery.sub_id.isnot(None))
+        .all()
+    }
+    active_execs = (
+        DeliveryExec.query
+        .options(joinedload(DeliveryExec.user))
+        .filter_by(is_active=True)
+        .order_by(DeliveryExec.exec_id)
+        .all()
+    )
+    execs_by_area = {}
+    for executive in active_execs:
+        execs_by_area.setdefault(executive.assigned_area, []).append(executive)
+    exec_counts = dict(
+        db.session.query(Delivery.exec_id, func.count(Delivery.delivery_id))
+        .filter(Delivery.scheduled_date == day, Delivery.exec_id.isnot(None))
+        .group_by(Delivery.exec_id)
+        .all()
+    )
+    expiry = qr_expiry(day)
     for subscription in subscriptions:
         if not is_due(subscription, day):
             continue
-        if SubscriptionSkip.query.filter_by(sub_id=subscription.sub_id, skip_date=day).first():
+        if subscription.sub_id in skipped_sub_ids or subscription.sub_id in existing_sub_ids:
             continue
-        if Delivery.query.filter_by(sub_id=subscription.sub_id, scheduled_date=day).first():
-            continue
-        executives = DeliveryExec.query.filter_by(
-            assigned_area=subscription.user.area, is_active=True).order_by(DeliveryExec.exec_id).all()
+        executives = execs_by_area.get(subscription.user.area) or []
         if not executives:
             continue
-        executive = min(executives, key=lambda row: Delivery.query.filter_by(
-            exec_id=row.exec_id, scheduled_date=day).count())
-        expiry = qr_expiry(day)
+        executive = min(executives, key=lambda row: exec_counts.get(row.exec_id, 0))
         # The unique (sub_id, scheduled_date) constraint is the final concurrency
         # guard. Keep each attempted delivery in a savepoint so a retry/concurrent
         # worker does not roll back deliveries already scheduled in this batch.
@@ -92,6 +122,8 @@ def generate_schedule(day):
             record_audit(None, 'delivery.schedule', 'delivery', delivery.delivery_id,
                          {'subscription_id': subscription.sub_id, 'date': day.isoformat()})
             savepoint.commit()
+            exec_counts[executive.exec_id] = exec_counts.get(executive.exec_id, 0) + 1
+            existing_sub_ids.add(subscription.sub_id)
             created += 1
         except IntegrityError:
             savepoint.rollback()

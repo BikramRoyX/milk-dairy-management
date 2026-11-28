@@ -3,7 +3,10 @@ import axios from 'axios';
 const defaultBaseURL = import.meta.env.DEV
   ? 'http://localhost:5000/api'
   : 'https://milk-dairy-management-72ik.onrender.com/api';
-const baseURL = (import.meta.env.VITE_API_URL || defaultBaseURL).replace(/\/+$/, '');
+const rawBaseURL = import.meta.env.VITE_API_URL
+  || import.meta.env.NEXT_PUBLIC_API_URL
+  || defaultBaseURL;
+export const baseURL = rawBaseURL.replace(/\/+$/, '');
 export const apiClient = axios.create({ baseURL, timeout: 15000 });
 
 apiClient.interceptors.request.use((config) => {

@@ -9,7 +9,7 @@ from extensions import db
 from models import Product, StockMovement, StockReceipt, Supplier
 from services.audit import record_audit
 from services.inventory import add_stock, adjust_stock
-from . import role_required
+from . import page_args, paginate_query, role_required
 
 bp = Blueprint('inventory', __name__, url_prefix='/api/inventory')
 
@@ -67,23 +67,27 @@ def low_stock():
 @bp.get('/movements')
 @role_required('ADMIN')
 def movement_list():
+    pagination = page_args()
     try:
-        page = max(1, int(request.args.get('page', 1)))
-        per_page = min(100, max(1, int(request.args.get('per_page', 25))))
         product_id = int(request.args['product_id']) if request.args.get('product_id') else None
     except (TypeError, ValueError):
         return jsonify(error='Invalid filters'), 400
+    if pagination is None:
+        return jsonify(error='Invalid filters'), 400
+    page, per_page = pagination
     query = StockMovement.query
     if product_id:
         query = query.filter_by(product_id=product_id)
-    result = query.order_by(StockMovement.created_at.desc(), StockMovement.movement_id.desc()).paginate(
-        page=page, per_page=per_page, error_out=False)
+    items, total, pages = paginate_query(
+        query.order_by(StockMovement.created_at.desc(), StockMovement.movement_id.desc()),
+        StockMovement.movement_id, page, per_page,
+    )
     return jsonify(items=[{'movement_id': row.movement_id, 'product_id': row.product_id,
                            'movement_type': row.movement_type, 'quantity_delta': str(row.quantity_delta),
                            'stock_after': str(row.stock_after), 'reference_type': row.reference_type,
                            'reference_id': row.reference_id, 'note': row.note,
-                           'created_at': row.created_at.isoformat()} for row in result.items],
-                   page=page, per_page=per_page, total=result.total, pages=result.pages)
+                           'created_at': row.created_at.isoformat()} for row in items],
+                   page=page, per_page=per_page, total=total, pages=pages)
 
 
 @bp.post('/<int:product_id>/restock')

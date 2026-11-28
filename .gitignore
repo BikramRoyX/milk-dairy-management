@@ -22,3 +22,4 @@ instance/
 .DS_Store
 coverage/
 bills/
+.vscode/settings.json

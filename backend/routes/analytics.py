@@ -22,6 +22,13 @@ def summary():
     order_areas=db.session.query(User.area,func.sum(OrderItem.line_total)).select_from(OrderItem).join(Order).join(User,User.user_id==Order.user_id).filter(Order.status=='FULFILLED').group_by(User.area).all()
     for name, amount in order_products: product_totals[name]=product_totals.get(name,0)+float(amount)
     for name, amount in order_areas: area_totals[name]=area_totals.get(name,0)+float(amount)
-    growth=Counter((user.created_at if user.created_at.tzinfo else user.created_at.replace(tzinfo=timezone.utc)).astimezone(BUSINESS_TZ).strftime('%Y-%m') for user in User.query.filter_by(role='CUSTOMER').all())
+    unassigned = db.session.query(func.count(Delivery.delivery_id)).filter(
+        Delivery.status == 'PENDING', Delivery.exec_id.is_(None)).scalar() or 0
+    customer_dates = db.session.query(User.created_at).filter_by(role='CUSTOMER').all()
+    growth = Counter(
+        (created_at if created_at.tzinfo else created_at.replace(tzinfo=timezone.utc))
+        .astimezone(BUSINESS_TZ).strftime('%Y-%m')
+        for (created_at,) in customer_dates
+    )
     rating=db.session.query(func.avg(Complaint.rating)).scalar()
-    return jsonify(revenue_billed=str(billed),revenue_collected=str(collected),delivery_success_rate=round(100*done/total,1) if total else 0,sales_by_product=[{'label':n,'value':v} for n,v in sorted(product_totals.items())],sales_by_area=[{'label':n,'value':v} for n,v in sorted(area_totals.items())],customer_growth=[{'label':m,'value':c} for m,c in sorted(growth.items())],avg_complaint_rating=float(rating) if rating is not None else None)
+    return jsonify(revenue_billed=str(billed),revenue_collected=str(collected),delivery_success_rate=round(100*done/total,1) if total else 0,unassigned_deliveries=unassigned,sales_by_product=[{'label':n,'value':v} for n,v in sorted(product_totals.items())],sales_by_area=[{'label':n,'value':v} for n,v in sorted(area_totals.items())],customer_growth=[{'label':m,'value':c} for m,c in sorted(growth.items())],avg_complaint_rating=float(rating) if rating is not None else None)

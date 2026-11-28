@@ -6,7 +6,7 @@ if os.getenv('APP_ENV', 'development').lower() != 'production':
     from dotenv import load_dotenv
     load_dotenv()
 
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request
 from flask_cors import CORS
 from sqlalchemy import inspect, text
 
@@ -46,7 +46,13 @@ def create_app(config_object=Config):
         for origin in str(app.config['FRONTEND_ORIGIN']).split(',')
         if origin.strip()
     ]
-    CORS(app, origins=cors_origins)
+    CORS(
+        app,
+        origins=cors_origins,
+        methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+        allow_headers=['Authorization', 'Content-Type'],
+        supports_credentials=False,
+    )
     from sqlalchemy.engine import make_url
     database_url = make_url(app.config['SQLALCHEMY_DATABASE_URI'])
     if database_url.get_backend_name() == 'mysql':
@@ -127,6 +133,24 @@ def create_app(config_object=Config):
 
         return jsonify(status='ok', checks=checks)
 
+    @app.after_request
+    def apply_security_headers(response):
+        response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+        response.headers.setdefault('X-Frame-Options', 'DENY')
+        response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
+        if app.config.get('APP_ENV') in ('staging', 'production'):
+            response.headers.setdefault('Strict-Transport-Security',
+                                        'max-age=31536000; includeSubDomains')
+        response.headers.setdefault(
+            'Content-Security-Policy',
+            "default-src 'none'; base-uri 'none'; form-action 'none'; "
+            "frame-ancestors 'none'; object-src 'none'")
+        response.headers.setdefault(
+            'Permissions-Policy', 'geolocation=(), microphone=(), camera=()')
+        if request.path.startswith('/api/auth/'):
+            response.headers.setdefault('Cache-Control', 'no-store')
+        return response
+
     @app.errorhandler(ValueError)
     def bad_value(_error):
         db.session.rollback()
@@ -182,6 +206,21 @@ def create_app(config_object=Config):
             app.logger.exception('Administrator bootstrap failed')
             raise click.ClickException('Could not create administrator; check database connectivity.') from error
         click.echo(f'Administrator account created for {email}. You can now sign in using the Admin portal.')
+
+    @app.cli.command('cleanup-tokens')
+    def cleanup_tokens_command():
+        """Delete expired revoked JWTs and consumed/expired password-reset tokens."""
+        import click
+        from datetime import datetime, timezone
+        from models import PasswordResetToken, RevokedToken
+
+        now = datetime.now(timezone.utc)
+        revoked_deleted = RevokedToken.query.filter(RevokedToken.expires_at < now).delete(synchronize_session=False)
+        reset_deleted = PasswordResetToken.query.filter(
+            (PasswordResetToken.expires_at < now) | PasswordResetToken.used_at.isnot(None)
+        ).delete(synchronize_session=False)
+        db.session.commit()
+        click.echo(f'Cleaned up {revoked_deleted} expired revoked tokens and {reset_deleted} reset tokens.')
 
     return app
 

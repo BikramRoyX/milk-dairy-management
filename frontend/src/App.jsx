@@ -9,8 +9,12 @@ import {
 import { useAuth } from './auth.jsx';
 import LoginPage, { homeFor } from './pages/LoginPage.jsx';
 import LandingPage from './pages/LandingPage.jsx';
+import SignupPage from './pages/SignupPage.jsx';
 
-const WorkspacePage = lazy(() => import('./pages/WorkspacePage.jsx'));
+const AdminWorkspace = lazy(() => import('./pages/AdminWorkspace.jsx'));
+const CustomerWorkspace = lazy(() => import('./pages/CustomerWorkspace.jsx'));
+const DeliveryWorkspace = lazy(() => import('./pages/DeliveryWorkspace.jsx'));
+
 
 const navItems = {
   ADMIN: [
@@ -102,7 +106,15 @@ function Shell() {
     <div className="main-column"><header className="topbar"><button ref={menuButton} className="icon-button mobile-menu" aria-label="Open navigation" aria-expanded={mobileOpen} aria-controls="role-navigation" onClick={() => setMobileOpen(true)}><Menu size={20} /></button>
         <div className="breadcrumb"><span>{roleLabel(user.role)}</span><span className="crumb-sep">/</span><strong>{current}</strong></div>
         <div className="topbar-actions"><button className="top-icon" title="Notification center" aria-label="Notification center" onClick={() => navigate(`${prefix}/notifications`)}><Bell size={18} /></button><span className="topbar-divider" /><span className="top-avatar">{accountName.slice(0, 1).toUpperCase()}</span><span className="top-user">{accountName}</span></div>
-      </header><main className="content-area"><Suspense fallback={<div className="workspace-loading" role="status">Loading your workspace…</div>}><WorkspacePage role={user.role} page={page} /></Suspense></main><footer className="app-footer"><span>Milkroute</span><span>Milk Dairy Management and Home Delivery System</span></footer>
+      </header><main className="content-area"><Suspense fallback={<div className="workspace-loading" role="status">Loading your workspace…</div>}>{(() => {
+  const components = {
+    ADMIN: AdminWorkspace,
+    CUSTOMER: CustomerWorkspace,
+    DELIVERY: DeliveryWorkspace,
+  }[user.role];
+  const Component = components;
+  return <Component page={page} />;
+})()}</Suspense></main><footer className="app-footer"><span>Milkroute</span><span>Milk Dairy Management and Home Delivery System</span></footer>
     </div>
     {loggingOut && <div className="logout-progress" role="status" aria-live="polite"><span>Signing you out…</span><div className="logout-progress-track" role="progressbar" aria-label="Signing out" aria-valuemin="0" aria-valuemax="100"><i /></div></div>}
   </div>;
@@ -126,6 +138,7 @@ export default function App() {
   return <Routes>
     <Route path="/" element={<LandingPage />} />
     <Route path="/login" element={<LoginPage />} />
+    <Route path="/signup" element={<SignupPage />} />
     <Route path="/admin/:page" element={<RequireRole roles={['ADMIN']}><Shell /></RequireRole>} />
     <Route path="/customer/:page" element={<RequireRole roles={['CUSTOMER']}><Shell /></RequireRole>} />
     <Route path="/delivery/:page" element={<RequireRole roles={['DELIVERY']}><Shell /></RequireRole>} />
