@@ -80,7 +80,7 @@ export default function LandingPage() {
   useEffect(() => {
     let active = true;
     setCatalogState('loading');
-    api.get('/products/?page=1&per_page=6')
+    api.get('/products/?page=1&per_page=8')
       .then((result) => {
         if (!active) return;
         setProducts(Array.isArray(result.items) ? result.items : []);
