@@ -12,7 +12,7 @@ import {
 } from '../components/ui.jsx';
 import {
   useEndpoint, useNotice, formatDate, businessToday, money, ProductImage,
-  accountDisplayName, customerGreeting, Surface, SectionHeader,
+  accountDisplayName, customerGreeting, Surface, SectionHeader, SubmitButton,
 } from './shared.jsx';
 import {
   ProductsPage, OrdersPage, SubscriptionsPage, BillingPage, PaymentsPage,
