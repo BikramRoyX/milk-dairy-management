@@ -137,7 +137,8 @@ export default function LoginPage() {
                 className="field"
                 type="email"
                 autoComplete="email"
-                placeholder={`${role.value.toLowerCase()}@dairy.com`}, { required: 'Email is required', pattern: { value: /^\S+@\S+\.\S+$/, message: 'Enter a valid email' } })}
+                placeholder={`${role.value.toLowerCase()}@dairy.com`}
+                {...register('email', { required: 'Email is required', pattern: { value: /^\S+@\S+\.\S+$/, message: 'Enter a valid email' } })}
               />
               {errors.email && <small className="field-error">{errors.email.message}</small>}
             </label>
