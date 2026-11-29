@@ -89,7 +89,7 @@ export default function LoginPage() {
             <form className="auth-form" onSubmit={resetForm.handleSubmit(submitReset)}>
               <label className="form-field">
                 <span>Email address</span>
-                <input className="field" type="email" autoComplete="email" placeholder="you@dairy.com"
+                <input className="field" type="email" autoComplete="email" placeholder={`${role.value.toLowerCase()}@dairy.com`}
                   {...resetForm.register('email', { required: 'Email is required', pattern: { value: /^\S+@\S+\.\S+$/, message: 'Enter a valid email' } })} />
                 {resetForm.formState.errors.email && <small className="field-error">{resetForm.formState.errors.email.message}</small>}
               </label>
