@@ -131,7 +131,7 @@ export default function SignupPage() {
 
               <label className="form-field">
                 <span>Email address</span>
-                <input className="field" type="email" autoComplete="email" placeholder="you@dairy.com"
+                <input className="field" type="email" autoComplete="email" placeholder="customer@dairy.com"
                   {...register('email', { required: 'Email is required', pattern: { value: /^\S+@\S+\.\S+$/, message: 'Enter a valid email' } })} />
                 {errors.email && <small className="field-error">{errors.email.message}</small>}
               </label>
