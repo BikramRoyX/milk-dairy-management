@@ -209,19 +209,18 @@ def payment(bill_id):
     key = (request.headers.get('Idempotency-Key') or '').strip()
     if not key or len(key) > 80:
         return jsonify(error='Idempotency-Key header is required and must be at most 80 characters'), 400
+    bill = db.session.scalar(select(Bill).where(Bill.bill_id == bill_id).with_for_update())
+    if not bill:
+        return jsonify(error='Bill not found'), 404
     previous = PaymentTransaction.query.filter_by(bill_id=bill_id, idempotency_key=key).first()
     if previous:
-        return jsonify({**serialize(db.session.get(Bill, bill_id)), 'idempotent_replay': True}), 200
+        return jsonify({**serialize(bill), 'idempotent_replay': True}), 200
     try:
         amount = Decimal(str(data.get('amount')))
     except (InvalidOperation, TypeError):
         return jsonify(error='Invalid amount'), 400
     if not amount.is_finite() or amount <= 0 or amount.as_tuple().exponent < -2:
         return jsonify(error='Amount must be positive with at most two decimals'), 400
-    bill = db.session.scalar(select(Bill).where(Bill.bill_id == bill_id).with_for_update())
-    if not bill:
-        return jsonify(error='Bill not found'), 404
-    outstanding = bill.total_amount - bill.amount_paid
     if amount > outstanding:
         return jsonify(error='Payment exceeds the outstanding balance'), 409
     method = data.get('method', 'CASH')

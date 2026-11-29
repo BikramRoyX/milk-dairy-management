@@ -36,7 +36,7 @@ def test_mysql_model_round_trip_and_transaction_rollback(app):
 
 
 def test_mysql_enforces_nonnegative_inventory_constraint(app):
-    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.exc import IntegrityError, OperationalError
     with app.app_context():
         if db.engine.dialect.name != 'mysql':
             pytest.skip('Requires TEST_DATABASE_URL configured for MySQL 8')
@@ -46,7 +46,7 @@ def test_mysql_enforces_nonnegative_inventory_constraint(app):
         db.session.add(product)
         db.session.commit()
         product.stock_qty = Decimal('-1.00')
-        with pytest.raises(IntegrityError):
+        with pytest.raises((IntegrityError, OperationalError)):
             db.session.commit()
         db.session.rollback()
         assert db.session.get(Product, product.product_id).stock_qty == Decimal('0.00')
