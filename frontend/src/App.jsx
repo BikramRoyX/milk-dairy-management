@@ -12,12 +12,9 @@ import LandingPage from './pages/LandingPage.jsx';
 import SignupPage from './pages/SignupPage.jsx';
 import { ErrorBoundary } from './components/ErrorBoundary.jsx';
 
-function lazyWithRetry(factory) {
-  return lazy(() => factory().catch(() => new Promise((resolve) => setTimeout(() => resolve(factory()), 1000))));
-}
-const AdminWorkspace = lazyWithRetry(() => import('./pages/AdminWorkspace.jsx'));
-const CustomerWorkspace = lazyWithRetry(() => import('./pages/CustomerWorkspace.jsx'));
-const DeliveryWorkspace = lazyWithRetry(() => import('./pages/DeliveryWorkspace.jsx'));
+import AdminWorkspace from './pages/AdminWorkspace.jsx';
+import CustomerWorkspace from './pages/CustomerWorkspace.jsx';
+import DeliveryWorkspace from './pages/DeliveryWorkspace.jsx';
 
 
 const navItems = {
