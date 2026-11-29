@@ -17,10 +17,10 @@ jobs:
         working-directory: backend
     env:
       APP_ENV: testing
-      TEST_DATABASE_URL: sqlite:///:memory:
+      TEST_DATABASE_URL: "sqlite:///:memory:"
       JWT_SECRET_KEY: milkroute-ci-test-jwt-signing-secret
       QR_SECRET: milkroute-ci-test-qr-signing-secret
-      FRONTEND_ORIGIN: http://localhost:5173
+      FRONTEND_ORIGIN: "http://localhost:5173"
     steps:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -59,7 +59,7 @@ jobs:
         working-directory: backend
     env:
       APP_ENV: testing
-      TEST_DATABASE_URL: mysql+pymysql://milkroute:milkroute-ci-only@127.0.0.1:3306/milkroute_test
+      TEST_DATABASE_URL: "mysql+pymysql://milkroute:milkroute-ci-only@127.0.0.1:3306/milkroute_test"
       JWT_SECRET_KEY: milkroute-ci-test-jwt-signing-secret
       QR_SECRET: milkroute-ci-test-qr-signing-secret
       FRONTEND_ORIGIN: http://localhost:5173
