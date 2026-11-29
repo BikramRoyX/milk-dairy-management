@@ -10,6 +10,7 @@ import { useAuth } from './auth.jsx';
 import LoginPage, { homeFor } from './pages/LoginPage.jsx';
 import LandingPage from './pages/LandingPage.jsx';
 import SignupPage from './pages/SignupPage.jsx';
+import { ErrorBoundary } from './components/ErrorBoundary.jsx';
 
 const AdminWorkspace = lazy(() => import('./pages/AdminWorkspace.jsx'));
 const CustomerWorkspace = lazy(() => import('./pages/CustomerWorkspace.jsx'));
@@ -113,7 +114,12 @@ function Shell() {
     DELIVERY: DeliveryWorkspace,
   }[user.role];
   const Component = components;
-  return <Component page={page} />;
+  if (!Component) return null;
+  return (
+    <ErrorBoundary>
+      <Component page={page} />
+    </ErrorBoundary>
+  );
 })()}</Suspense></main><footer className="app-footer"><span>Milkroute</span><span>Milk Dairy Management and Home Delivery System</span></footer>
     </div>
     {loggingOut && <div className="logout-progress" role="status" aria-live="polite"><span>Signing you out…</span><div className="logout-progress-track" role="progressbar" aria-label="Signing out" aria-valuemin="0" aria-valuemax="100"><i /></div></div>}

@@ -1,8 +1,8 @@
 import { useCallback, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { Activity, ArrowRight, BadgeCheck, Bell, Boxes, CalendarDays, ChartNoAxesCombined,
+import { Activity, ArrowDownToLine, ArrowRight, BadgeCheck, Bell, Boxes, CalendarDays, ChartNoAxesCombined,
   CirclePlus, CreditCard, FileBarChart, FileText, HeartHandshake, Milk, Package,
-  RefreshCw, Settings, ShoppingCart, Truck, Users, UserRound,
+  RefreshCw, Settings, ShoppingCart, Truck, Users, UserRound, Banknote,
 } from 'lucide-react';
 import { api, baseURL, newIdempotencyKey } from '../api.js';
 import { useAuth } from '../auth.jsx';
